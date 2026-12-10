@@ -126,192 +126,75 @@ public class StaffCredentialServiceTest {
         verify(staffUsersRepo, times(1)).findAll();
     }
 
-    @Test
-    void testUpdateStaffCredential_UsernameOnly_Success() {
-        // Arrange
-        when(staffUsersRepo.findById(1L)).thenReturn(Optional.of(warden));
-        when(staffUsersRepo.findByUserName("newWarden")).thenReturn(Optional.empty());
-
-        UpdateStaffCredentialReqDTO req = new UpdateStaffCredentialReqDTO("newWarden", null);
-
-        // Act
-        Map<String, Object> response = adminService.updateStaffCredential(1L, req);
-
-        // Assert
-        assertTrue((Boolean) response.get("success"));
-        assertEquals("Staff credentials updated successfully", response.get("message"));
-        assertEquals("newWarden", warden.getUserName());
-        assertEquals("$2a$10$encodedWardenPass", warden.getPassword()); // Password unchanged
-
-        verify(staffUsersRepo, times(1)).save(warden);
-        verify(passwordEncoder, never()).encode(anyString());
-
-        // Verify audit log captured without plaintext passwords
-        ArgumentCaptor<AuditLog> auditCaptor = ArgumentCaptor.forClass(AuditLog.class);
-        verify(auditLogRepo, times(1)).save(auditCaptor.capture());
-        AuditLog savedLog = auditCaptor.getValue();
-        assertEquals("STAFF_CREDENTIAL_UPDATE", savedLog.getEventType());
-        assertTrue(savedLog.getMessage().contains("warden -> newWarden"));
-        assertTrue(savedLog.getMessage().contains("Password: Unchanged"));
-    }
-
-    @Test
-    void testUpdateStaffCredential_PasswordOnly_Success() {
-        // Arrange
-        when(staffUsersRepo.findById(1L)).thenReturn(Optional.of(warden));
-        when(passwordEncoder.encode("newPassword123")).thenReturn("$2a$10$newEncodedHash");
-
-        UpdateStaffCredentialReqDTO req = new UpdateStaffCredentialReqDTO("warden", "newPassword123");
-
-        // Act
-        Map<String, Object> response = adminService.updateStaffCredential(1L, req);
-
-        // Assert
-        assertTrue((Boolean) response.get("success"));
-        assertEquals("$2a$10$newEncodedHash", warden.getPassword());
-        assertEquals("warden", warden.getUserName()); // Username unchanged
-
-        verify(staffUsersRepo, times(1)).save(warden);
-        verify(passwordEncoder, times(1)).encode("newPassword123");
-
-        ArgumentCaptor<AuditLog> auditCaptor = ArgumentCaptor.forClass(AuditLog.class);
-        verify(auditLogRepo, times(1)).save(auditCaptor.capture());
-        AuditLog savedLog = auditCaptor.getValue();
-        assertTrue(savedLog.getMessage().contains("Username: Unchanged"));
-        assertTrue(savedLog.getMessage().contains("Password: Changed"));
-        assertFalse(savedLog.getMessage().contains("newPassword123")); // Plaintext password must never be in audit log
-    }
-
-    @Test
-    void testUpdateStaffCredential_BothUsernameAndPassword_Success() {
-        // Arrange
-        when(staffUsersRepo.findById(2L)).thenReturn(Optional.of(deputy));
-        when(staffUsersRepo.findByUserName("newDeputy1")).thenReturn(Optional.empty());
-        when(passwordEncoder.encode("newDeputyPass123")).thenReturn("$2a$10$newDeputyEncodedHash");
-        when(reductionFormRepo.findByCurrentStatusAndAssignedDeputyWarden(FormStatus.PendingDeputyWarden, "deputyWarden1"))
-                .thenReturn(Collections.emptyList());
-        when(autoAcceptSettingsRepo.findByUsername("deputyWarden1")).thenReturn(Optional.empty());
-
-        UpdateStaffCredentialReqDTO req = new UpdateStaffCredentialReqDTO("newDeputy1", "newDeputyPass123");
-
-        // Act
-        Map<String, Object> response = adminService.updateStaffCredential(2L, req);
-
-        // Assert
-        assertTrue((Boolean) response.get("success"));
-        assertEquals("newDeputy1", deputy.getUserName());
-        assertEquals("$2a$10$newDeputyEncodedHash", deputy.getPassword());
-
-        verify(staffUsersRepo, times(1)).save(deputy);
-        verify(passwordEncoder, times(1)).encode("newDeputyPass123");
-        verify(auditLogRepo, times(1)).save(any(AuditLog.class));
-    }
+    // Positions are work queues, not accounts (people sign in with their GCES Hostel staff ID):
+    // only the notification contact details of a position can be edited here.
 
     @Test
     void testUpdateStaffCredential_ContactDetails_Success() {
-        // Arrange
         when(staffUsersRepo.findById(1L)).thenReturn(Optional.of(warden));
 
         UpdateStaffCredentialReqDTO req = new UpdateStaffCredentialReqDTO(
-                "warden",
-                null,
-                "newwarden@gmail.com",
-                "+919999888877"
-        );
+                "warden", null, "newwarden@gmail.com", "+919999888877");
 
-        // Act
         Map<String, Object> response = adminService.updateStaffCredential(1L, req);
 
-        // Assert
         assertTrue((Boolean) response.get("success"));
         assertEquals("newwarden@gmail.com", warden.getGmail());
         assertEquals("+919999888877", warden.getPhoneNo());
-
+        assertEquals("warden", warden.getUserName());
+        assertEquals("$2a$10$encodedWardenPass", warden.getPassword());
         verify(staffUsersRepo, times(1)).save(warden);
 
         ArgumentCaptor<AuditLog> auditCaptor = ArgumentCaptor.forClass(AuditLog.class);
         verify(auditLogRepo, times(1)).save(auditCaptor.capture());
-        AuditLog savedLog = auditCaptor.getValue();
-        assertTrue(savedLog.getMessage().contains("Contact details: Updated"));
+        assertTrue(auditCaptor.getValue().getMessage().contains("position warden"));
+        assertTrue(auditCaptor.getValue().getMessage().contains("Updated"));
     }
 
     @Test
-    void testUpdateStaffCredential_DuplicateUsername_ThrowsBadRequestException() {
-        // Arrange
-        StaffUsers anotherUser = new StaffUsers();
-        anotherUser.setUserId(99L);
-        anotherUser.setUserName("existingUsername");
+    void testUpdateStaffCredential_UsernameChange_Rejected() {
+        when(staffUsersRepo.findById(2L)).thenReturn(Optional.of(deputy));
 
-        when(staffUsersRepo.findById(1L)).thenReturn(Optional.of(warden));
-        when(staffUsersRepo.findByUserName("existingUsername")).thenReturn(Optional.of(anotherUser));
+        UpdateStaffCredentialReqDTO req = new UpdateStaffCredentialReqDTO("newDeputy", null, null, null);
 
-        UpdateStaffCredentialReqDTO req = new UpdateStaffCredentialReqDTO("existingUsername", null);
+        BadRequestException ex = assertThrows(BadRequestException.class,
+                () -> adminService.updateStaffCredential(2L, req));
+        assertTrue(ex.getMessage().contains("Position names cannot be changed"));
+        assertEquals("deputyWarden1", deputy.getUserName());
+        verify(staffUsersRepo, never()).save(any());
+        verifyNoInteractions(reductionFormRepo, autoAcceptSettingsRepo, auditLogRepo);
+    }
 
-        // Act & Assert
-        BadRequestException exception = assertThrows(
-                BadRequestException.class,
-                () -> adminService.updateStaffCredential(1L, req)
-        );
+    @Test
+    void testUpdateStaffCredential_PasswordChange_Rejected() {
+        when(staffUsersRepo.findById(3L)).thenReturn(Optional.of(office));
 
-        assertEquals("Username already exists.", exception.getMessage());
-        verify(staffUsersRepo, never()).save(any(StaffUsers.class));
-        verify(auditLogRepo, never()).save(any(AuditLog.class));
+        UpdateStaffCredentialReqDTO req = new UpdateStaffCredentialReqDTO("office", "newpass123", null, null);
+
+        BadRequestException ex = assertThrows(BadRequestException.class,
+                () -> adminService.updateStaffCredential(3L, req));
+        assertTrue(ex.getMessage().contains("Positions have no password"));
+        assertEquals("$2a$10$encodedOfficePass", office.getPassword());
+        verify(staffUsersRepo, never()).save(any());
+        verifyNoInteractions(passwordEncoder);
     }
 
     @Test
     void testUpdateStaffCredential_UserNotFound_ThrowsBadRequestException() {
-        // Arrange
         when(staffUsersRepo.findById(999L)).thenReturn(Optional.empty());
 
-        UpdateStaffCredentialReqDTO req = new UpdateStaffCredentialReqDTO("someName", null);
+        UpdateStaffCredentialReqDTO req = new UpdateStaffCredentialReqDTO("anyone", null, null, null);
 
-        // Act & Assert
-        BadRequestException exception = assertThrows(
-                BadRequestException.class,
-                () -> adminService.updateStaffCredential(999L, req)
-        );
-
-        assertEquals("Staff user not found with ID: 999", exception.getMessage());
-        verify(staffUsersRepo, never()).save(any(StaffUsers.class));
+        BadRequestException ex = assertThrows(BadRequestException.class,
+                () -> adminService.updateStaffCredential(999L, req));
+        assertEquals("Staff position not found with ID: 999", ex.getMessage());
     }
 
     @Test
-    void testUpdateStaffCredential_EmptyUsername_ThrowsBadRequestException() {
-        // Arrange
-        when(staffUsersRepo.findById(1L)).thenReturn(Optional.of(warden));
-
-        UpdateStaffCredentialReqDTO req = new UpdateStaffCredentialReqDTO("   ", null);
-
-        // Act & Assert
-        BadRequestException exception = assertThrows(
-                BadRequestException.class,
-                () -> adminService.updateStaffCredential(1L, req)
-        );
-
-        assertEquals("Username cannot be empty", exception.getMessage());
-        verify(staffUsersRepo, never()).save(any(StaffUsers.class));
-    }
-
-    @Test
-    void testUpdateStaffCredential_AdminAccount_Success() {
-        // Arrange
-        StaffUsers adminUser = new StaffUsers();
-        adminUser.setUserId(99L);
-        adminUser.setUserName("MasterAdmin");
-        adminUser.setRole(Role.ADMIN);
-        adminUser.setPassword("$2a$10$oldAdminHash");
-
-        when(staffUsersRepo.findById(99L)).thenReturn(Optional.of(adminUser));
-        when(staffUsersRepo.findByUserName("MasterAdminUpdated")).thenReturn(Optional.empty());
-
-        UpdateStaffCredentialReqDTO req = new UpdateStaffCredentialReqDTO("MasterAdminUpdated", null);
-
-        // Act
-        Map<String, Object> response = adminService.updateStaffCredential(99L, req);
-
-        // Assert
-        assertTrue((Boolean) response.get("success"));
-        assertEquals("MasterAdminUpdated", adminUser.getUserName());
-        verify(staffUsersRepo, times(1)).save(adminUser);
+    void testUpdatePassword_ManagedCentrally() {
+        BadRequestException ex = assertThrows(BadRequestException.class,
+                () -> adminService.updatePassword("old", "new"));
+        assertTrue(ex.getMessage().contains("GCES Hostel"));
+        verifyNoInteractions(staffUsersRepo, passwordEncoder);
     }
 }

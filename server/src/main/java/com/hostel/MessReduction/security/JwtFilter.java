@@ -1,5 +1,6 @@
 package com.hostel.MessReduction.security;
 
+import com.hostel.MessReduction.Entity.StaffUsers;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,7 +27,8 @@ public class JwtFilter extends OncePerRequestFilter {
     private final JwtUtil jwtUtil;
     private final StaffJwtUtil staffJwtUtil;
     private final CustomUserDetailsService customUserDetailsService;
-    private final StaffUserDetailsService staffUserDetailsService;
+    private final com.hostel.MessReduction.Repo.StaffUsersRepo staffUsersRepo;
+    private final CentralSessionValidator centralSessionValidator;
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -84,14 +86,33 @@ public class JwtFilter extends OncePerRequestFilter {
                     logger.debug("Loading student user details for identifier: {}", username);
                     userDetails = customUserDetailsService.loadUserByUsername(username);
                     isValid = jwtUtil.validateToken(jwt, userDetails.getUsername());
-                } else if ("ADMIN".equals(role)) {
-                    logger.debug("Loading admin user details for username: {}", username);
-                    userDetails = staffUserDetailsService.loadUserByUsername(username);
-                    isValid = staffJwtUtil.validateToken(jwt, userDetails.getUsername());
+                    if (isValid && centralSessionValidator.centralAvailable()) {
+                        // Sessions must still match the central account (disabled / password changed).
+                        io.jsonwebtoken.Claims claims = staffJwtUtil.claims(jwt);
+                        isValid = centralSessionValidator.studentSessionValid(
+                                claims.get("uid", String.class), claims.get("fp", String.class));
+                    }
                 } else {
-                    logger.debug("Loading staff user details for username: {}", username);
-                    userDetails = staffUserDetailsService.loadUserByUsername(username);
-                    isValid = staffJwtUtil.validateToken(jwt, userDetails.getUsername());
+                    // Staff: subject = position, actor = the signed-in person (GCESHostel staff ID).
+                    io.jsonwebtoken.Claims claims = staffJwtUtil.claims(jwt);
+                    String actorId = claims.get("actor", String.class);
+                    String fp = claims.get("fp", String.class);
+                    if (!"central".equals(claims.get("src", String.class)) || actorId == null || fp == null) {
+                        logger.warn("Rejected staff token without a central identity for {}", requestUri);
+                        filterChain.doFilter(request, response);
+                        return;
+                    }
+                    StaffUsers position = staffUsersRepo.findByUserName(username)
+                            .orElseThrow(() -> new org.springframework.security.core.userdetails.UsernameNotFoundException(
+                                    "Position not found: " + username));
+                    if (!position.getRole().name().equals(role)) {
+                        logger.warn("Rejected staff token: role claim does not match position {}", username);
+                        filterChain.doFilter(request, response);
+                        return;
+                    }
+                    userDetails = new StaffUserDetails(position, actorId, claims.get("actorName", String.class));
+                    isValid = staffJwtUtil.validateToken(jwt, position.getUserName())
+                            && centralSessionValidator.staffSessionValid(actorId, fp, position);
                 }
 
                 logger.debug("User loaded: username={}, authorities={}",

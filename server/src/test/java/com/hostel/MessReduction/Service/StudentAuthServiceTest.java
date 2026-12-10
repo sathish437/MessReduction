@@ -51,6 +51,10 @@ public class StudentAuthServiceTest {
     @Mock
     private JwtUtil jwtUtil;
 
+    /** Not reachable in these tests (default mock): the API/JPA paths without central session claims. */
+    @Mock
+    private CentralIdentityService centralIdentityService;
+
     @InjectMocks
     private StudentAuthService studentAuthService;
 

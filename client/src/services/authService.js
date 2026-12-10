@@ -45,7 +45,11 @@ export const getStaffAuth = () => {
   return { token, username, role };
 };
 
-export const setStaffAuth = (token, username, role) => {
+/**
+ * username = the Mess Reduction position the session works in (e.g. deputyWarden3);
+ * person = { staffId, name, positionLabel, positions } of the signed-in GCES Hostel staff member.
+ */
+export const setStaffAuth = (token, username, role, person = {}) => {
   // Set cookies for legacy/backend API compatibility
   setCookie('staffToken', token, 7);
   setCookie('staffUsername', username, 7);
@@ -55,7 +59,7 @@ export const setStaffAuth = (token, username, role) => {
   localStorage.setItem('auth_token', token);
   localStorage.setItem('user_type', 'STAFF');
   localStorage.setItem('staff_role', role);
-  localStorage.setItem('staff_data', JSON.stringify({ username, role }));
+  localStorage.setItem('staff_data', JSON.stringify({ username, role, ...person }));
 
   // Register push notifications (VAPID + FCM)
   registerPush().catch(() => {});
@@ -88,6 +92,8 @@ export const validateStaff = async () => {
       valid: true,
       username: response.data.username,
       role: response.data.role,
+      staffId: response.data.staffId,
+      name: response.data.name,
     };
   } catch (error) {
     if (error.response?.status === 401) {
@@ -140,6 +146,25 @@ export const exchangeStudentSsoCode = async (code) => {
     token: data.token,
   };
   setStudentAuth(data.token, userData);
+  return data;
+};
+
+/**
+ * Exchanges a one-time staff SSO code (from GCES Hostel / GCES Office). Throws the API error;
+ * a 409 with code CHOOSE_POSITION carries `positions` and may be retried with `position`.
+ */
+export const exchangeStaffSsoCode = async (code, position) => {
+  const response = await apiClient.post('/api/auth/staff-sso-exchange', { code, ...(position ? { position } : {}) });
+  const data = response.data;
+  if (!data?.token) {
+    throw new Error('Invalid SSO response from server.');
+  }
+  setStaffAuth(data.token, data.username, data.role, {
+    staffId: data.staffId,
+    name: data.name,
+    positionLabel: data.positionLabel,
+    positions: data.positions,
+  });
   return data;
 };
 

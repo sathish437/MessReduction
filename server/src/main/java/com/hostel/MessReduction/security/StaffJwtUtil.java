@@ -27,10 +27,22 @@ public class StaffJwtUtil {
         return Keys.hmacShaKeyFor(keyBytes);
     }
 
-    public String generateToken(String username, Role role) {
+    /**
+     * Session for a person acting in a position.
+     * subject = position username; actor = GCESHostel users.id; fp = password fingerprint (see CentralIdentityService).
+     */
+    public String generateToken(String positionUsername, Role role, String actorId, String actorName, String fingerprint) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("role", role.name());
-        return createToken(claims, username);
+        claims.put("actor", actorId);
+        claims.put("actorName", actorName);
+        claims.put("fp", fingerprint);
+        claims.put("src", "central");
+        return createToken(claims, positionUsername);
+    }
+
+    public Claims claims(String token) {
+        return extractAllClaims(token);
     }
 
     private String createToken(Map<String, Object> claims, String subject) {

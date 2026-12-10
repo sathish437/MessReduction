@@ -2,15 +2,19 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FiAlertCircle, FiArrowRight, FiCheckCircle, FiHash, FiPhone } from "react-icons/fi";
 import apiClient from "./api/apiClient";
-import { exchangeStudentSsoCode } from "./services/authService";
+import { exchangeStaffSsoCode, exchangeStudentSsoCode, getStaffDashboardRoute } from "./services/authService";
 import AuthShell, { AuthCardHeader } from "./components/AuthShell";
 
 function SsoCallback({ onNavigate }) {
   const [searchParams] = useSearchParams();
   const hasExchangedRef = useRef(false);
 
-  const [status, setStatus] = useState("loading"); // loading | onboarding | error
+  const [status, setStatus] = useState("loading"); // loading | onboarding | choose | error
   const [error, setError] = useState("");
+  const isStaff = searchParams.get("type") === "staff";
+  // Staff holding several Mess Reduction positions: [{position, role, label}]
+  const [positions, setPositions] = useState([]);
+  const [choosing, setChoosing] = useState(false);
 
   // First-time onboarding modal state (if backend returns onboardingRequired: true)
   const [modalRollNo, setModalRollNo] = useState("");
@@ -41,6 +45,10 @@ function SsoCallback({ onNavigate }) {
     }
 
     const runExchange = async () => {
+      if (isStaff) {
+        await runStaffExchange(code, null);
+        return;
+      }
       try {
         const data = await exchangeStudentSsoCode(code);
         if (data.onboardingRequired) {
@@ -59,7 +67,36 @@ function SsoCallback({ onNavigate }) {
     };
 
     runExchange();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, goTo]);
+
+  async function runStaffExchange(code, position) {
+    try {
+      const data = await exchangeStaffSsoCode(code, position);
+      const route = getStaffDashboardRoute(data.role, data.username);
+      if (route) {
+        goTo(route);
+      } else {
+        setStatus("error");
+        setError("Your account has no Mess Reduction dashboard. Please contact the Hostel Office.");
+      }
+    } catch (err) {
+      const body = err.response?.data;
+      if (err.response?.status === 409 && body?.code === "CHOOSE_POSITION" && Array.isArray(body.positions) && body.positions.length) {
+        setPositions(body.positions);
+        setStatus("choose");
+        return;
+      }
+      setStatus("error");
+      setError(body?.message || err.message || "SSO sign-in failed or expired. Please sign in manually.");
+    }
+  }
+
+  const choosePosition = async (position) => {
+    setChoosing(true);
+    await runStaffExchange(searchParams.get("code"), position);
+    setChoosing(false);
+  };
 
   const handleCompleteProfile = async (e) => {
     e.preventDefault();
@@ -98,8 +135,8 @@ function SsoCallback({ onNavigate }) {
   return (
     <AuthShell
       onNavigate={onNavigate}
-      backTo="/student-login"
-      backLabel="Student Sign In"
+      backTo={isStaff ? "/staff-login" : "/student-login"}
+      backLabel={isStaff ? "Staff Sign In" : "Student Sign In"}
       maxWidth="430px"
       footerNote="Hostel SSO"
     >
@@ -144,12 +181,36 @@ function SsoCallback({ onNavigate }) {
             </div>
             <button
               type="button"
-              onClick={() => goTo("/student-login")}
+              onClick={() => goTo(isStaff ? "/staff-login" : "/student-login")}
               className="btn btn-primary w-full"
             >
-              Go to Student Sign In
+              {isStaff ? "Go to Staff Sign In" : "Go to Student Sign In"}
               <FiArrowRight size={15} />
             </button>
+          </div>
+        )}
+
+        {status === "choose" && (
+          <div className="flex flex-col gap-4">
+            <AuthCardHeader
+              eyebrow="Hostel SSO"
+              title="Choose a position"
+              subtitle="You hold more than one Mess Reduction responsibility. Choose the one to work in now."
+            />
+            <div className="flex flex-col gap-2">
+              {positions.map((p) => (
+                <button
+                  key={p.position}
+                  type="button"
+                  disabled={choosing}
+                  onClick={() => choosePosition(p.position)}
+                  className="btn btn-secondary w-full justify-between text-left"
+                >
+                  <span>{p.label}</span>
+                  <FiArrowRight size={15} />
+                </button>
+              ))}
+            </div>
           </div>
         )}
 

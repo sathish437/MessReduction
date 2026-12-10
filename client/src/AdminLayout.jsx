@@ -80,7 +80,7 @@ const AdminLayout = () => {
     { path: '/admin/students', icon: <MdPeople size={19} />, label: 'Students' },
     { path: '/admin/departments', icon: <MdSchool size={19} />, label: 'Departments' },
     { path: '/admin/extra-submissions', icon: <MdPendingActions size={19} />, label: 'Extra Submissions' },
-    { path: '/admin/staff-credentials', icon: <MdVpnKey size={19} />, label: 'Staff Credentials' },
+    { path: '/admin/staff-credentials', icon: <MdVpnKey size={19} />, label: 'Staff Positions' },
     { path: '/admin/settings', icon: <MdSettings size={19} />, label: 'Reminder Settings' }
   ];
 

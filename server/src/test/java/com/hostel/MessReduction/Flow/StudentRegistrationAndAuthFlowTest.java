@@ -13,6 +13,7 @@ import com.hostel.MessReduction.Entity.readonly.HostelUser;
 import com.hostel.MessReduction.Repo.HostelStudentRepository;
 import com.hostel.MessReduction.Repo.HostelUserRepository;
 import com.hostel.MessReduction.Repo.StudentDetailsRepo;
+import com.hostel.MessReduction.Service.CentralIdentityService;
 import com.hostel.MessReduction.Service.HostelDbReadService;
 import com.hostel.MessReduction.Service.StudentAuthService;
 import com.hostel.MessReduction.Service.StudentRegistrationService;
@@ -59,6 +60,9 @@ public class StudentRegistrationAndAuthFlowTest {
     @Mock
     private StudentVerificationService studentVerificationService;
 
+    @Mock
+    private CentralIdentityService centralIdentityService;
+
     private StudentAuthService studentAuthService;
 
     private StudentDetails student;
@@ -66,7 +70,7 @@ public class StudentRegistrationAndAuthFlowTest {
 
     @BeforeEach
     void setUp() {
-        studentAuthService = new StudentAuthService(studentDetailsRepo, hostelUserRepository, hostelStudentRepository, hostelDbReadService, studentVerificationService, passwordEncoder, jwtUtil);
+        studentAuthService = new StudentAuthService(studentDetailsRepo, hostelUserRepository, hostelStudentRepository, hostelDbReadService, studentVerificationService, passwordEncoder, jwtUtil, centralIdentityService);
 
         hostelUser = new HostelUser();
         try {

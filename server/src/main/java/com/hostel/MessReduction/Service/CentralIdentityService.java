@@ -1,0 +1,182 @@
+package com.hostel.MessReduction.Service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import javax.sql.DataSource;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Read-only view of the central GCESHostel identity tables
+ * (users, students, staffs, staff_app_roles).
+ *
+ * GCESHostel is the only place accounts, passwords and responsibilities are
+ * managed (from GCESOffice). MessReduction verifies credentials against
+ * users.password and reads a staff member's MESS_REDUCTION responsibilities
+ * from staff_app_roles; it never writes to these tables.
+ *
+ * Uses the dedicated read-only pool when HOSTEL_DATABASE_URL is set,
+ * otherwise the main datasource (MessReduction tables living in hosteldb).
+ */
+@Service
+public class CentralIdentityService {
+
+    private static final Logger logger = LoggerFactory.getLogger(CentralIdentityService.class);
+    public static final String APP = "MESS_REDUCTION";
+
+    public record CentralUser(
+            String id,
+            String name,
+            Long registerNumber,
+            String email,
+            String passwordHash,
+            String role,
+            boolean enabled,
+            LocalDateTime disabledUntil,
+            String disableReason,
+            boolean profileComplete,
+            boolean student,
+            boolean staff,
+            String dept,
+            Integer year,
+            String gender
+    ) {}
+
+    /** One MESS_REDUCTION responsibility: DEPUTY_WARDEN | WARDEN | OFFICE | ADMIN with its scope. */
+    public record Assignment(String role, String gender, Integer year) {}
+
+    private static final String USER_SELECT = """
+            SELECT u.id, u.name, u.register_number, u.email, u.password, u.role, u.is_enabled,
+                   u.disabled_until, u.disable_reason, u.is_profile_complete,
+                   (s.user_id IS NOT NULL) AS is_student, (st.user_id IS NOT NULL) AS is_staff,
+                   s.dept, s.year, s.gender
+            FROM users u
+            LEFT JOIN students s ON s.user_id = u.id
+            LEFT JOIN staffs st ON st.user_id = u.id
+            """;
+
+    private final JdbcTemplate jdbc;
+
+    public CentralIdentityService(HostelDbReadService hostelDbReadService, DataSource dataSource) {
+        JdbcTemplate dedicated = hostelDbReadService.getJdbcTemplate();
+        this.jdbc = dedicated != null ? dedicated : new JdbcTemplate(dataSource);
+    }
+
+    /** True if the central identity tables (including GCESHostel V60 staff_app_roles) are reachable. */
+    public boolean isAvailable() {
+        try {
+            Integer n = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('users', 'staff_app_roles')",
+                    Integer.class);
+            return n != null && n == 2;
+        } catch (Exception e) {
+            logger.warn("Central identity database not reachable: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    public Optional<CentralUser> findById(String id) {
+        if (id == null || id.isBlank()) return Optional.empty();
+        return jdbc.query(USER_SELECT + " WHERE u.id = ? LIMIT 1", this::mapUser, id.trim()).stream().findFirst();
+    }
+
+    /** Staff account by staff ID (users.id, case-insensitive) or email. */
+    public Optional<CentralUser> findStaffByIdentifier(String identifier) {
+        if (identifier == null || identifier.isBlank() || identifier.length() > 255) return Optional.empty();
+        String clean = identifier.trim();
+        List<CentralUser> rows = jdbc.query(
+                USER_SELECT + " WHERE st.user_id IS NOT NULL AND (LOWER(u.id) = LOWER(?) OR LOWER(u.email) = LOWER(?)) ORDER BY (LOWER(u.id) = LOWER(?)) DESC LIMIT 1",
+                this::mapUser, clean, clean, clean);
+        return rows.stream().findFirst();
+    }
+
+    /** Active MessReduction responsibilities of a person. */
+    public List<Assignment> activeAssignments(String userId) {
+        return jdbc.query(
+                "SELECT role, gender, year FROM staff_app_roles WHERE user_id = ? AND app = ? AND revoked_at IS NULL ORDER BY role, gender, year",
+                (rs, i) -> {
+                    int y = rs.getInt("year");
+                    return new Assignment(rs.getString("role"), rs.getString("gender"), rs.wasNull() ? null : y);
+                },
+                userId, APP);
+    }
+
+    /**
+     * Why an account may not sign in right now, or null:
+     * disabled, temporarily disabled, or first-time setup (own password) not done in GCESHostel.
+     */
+    public static String accountBlockReason(CentralUser user) {
+        if (user == null) return "No GCES Hostel account found.";
+        if (!user.enabled()) {
+            return user.disableReason() != null && !user.disableReason().isBlank()
+                    ? "Your GCES Hostel account is disabled: " + user.disableReason()
+                    : "Your GCES Hostel account is disabled. Please contact the Hostel Office.";
+        }
+        if (user.disabledUntil() != null && user.disabledUntil().isAfter(LocalDateTime.now())) {
+            return "Your GCES Hostel account is disabled until " + user.disabledUntil().toLocalDate() + ".";
+        }
+        if (!user.profileComplete()) {
+            return "Complete your first-time setup (set your own password) in the GCES Hostel app or GCES Office first, then sign in here with that password.";
+        }
+        return null;
+    }
+
+    /**
+     * Short fingerprint of the password hash, embedded in MessReduction sessions:
+     * when the password changes in GCESHostel, existing sessions stop matching.
+     */
+    public static String fingerprint(String passwordHash) {
+        if (passwordHash == null || passwordHash.isEmpty()) return "";
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(passwordHash.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest).substring(0, 16);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public static boolean fingerprintMatches(CentralUser user, String fp) {
+        if (user == null || fp == null || fp.isEmpty()) return false;
+        return MessageDigest.isEqual(
+                fingerprint(user.passwordHash()).getBytes(StandardCharsets.UTF_8),
+                fp.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private CentralUser mapUser(ResultSet rs, int rowNum) throws SQLException {
+        long reg = rs.getLong("register_number");
+        Long registerNumber = rs.wasNull() ? null : reg;
+        int yr = rs.getInt("year");
+        Integer year = rs.wasNull() ? null : yr;
+        Object enabledObj = rs.getObject("is_enabled");
+        Object completeObj = rs.getObject("is_profile_complete");
+        Timestamp until = rs.getTimestamp("disabled_until");
+        return new CentralUser(
+                rs.getString("id"),
+                rs.getString("name"),
+                registerNumber,
+                rs.getString("email"),
+                rs.getString("password"),
+                rs.getString("role"),
+                !(enabledObj instanceof Boolean b) || b,
+                until != null ? until.toLocalDateTime() : null,
+                rs.getString("disable_reason"),
+                !(completeObj instanceof Boolean c) || c,
+                rs.getBoolean("is_student"),
+                rs.getBoolean("is_staff"),
+                rs.getString("dept"),
+                year,
+                rs.getString("gender")
+        );
+    }
+}

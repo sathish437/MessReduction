@@ -36,6 +36,7 @@ public class StudentAuthService {
     private final StudentVerificationService studentVerificationService;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+    private final CentralIdentityService centralIdentityService;
 
     @Transactional
     public AuthResponseDTO login(StudentLoginReqDTO loginRequest) {
@@ -67,7 +68,7 @@ public class StudentAuthService {
                 logger.warn("Student login failed: password mismatch for identifier '{}'", identifier);
                 throw new InvalidCredentialsException("Invalid credentials. Please verify your Register Number / Roll Number and Password.");
             }
-            return issueAuthResponseForVerifiedStudent(identifier, toHostelVerifyResDTO(rec));
+            return issueAuthResponseForVerifiedStudent(identifier, toHostelVerifyResDTO(rec), rec.id());
         }
 
         // 2. Look up student from HostelUserRepository (when sharing hosteldb)
@@ -117,7 +118,7 @@ public class StudentAuthService {
             }
         }
 
-        return issueAuthResponseForVerifiedStudent(identifier, verifyRes);
+        return issueAuthResponseForVerifiedStudent(identifier, verifyRes, null);
     }
 
     /**
@@ -145,7 +146,7 @@ public class StudentAuthService {
                 logger.warn("Student SSO failed: non-student role '{}' for identifier '{}'", rec.role(), trimmed);
                 throw new InvalidCredentialsException("Only student accounts can sign in here.");
             }
-            return issueAuthResponseForVerifiedStudent(trimmed, toHostelVerifyResDTO(rec));
+            return issueAuthResponseForVerifiedStudent(trimmed, toHostelVerifyResDTO(rec), rec.id());
         }
 
         Optional<HostelUser> hostelUserOpt = findHostelUser(trimmed);
@@ -164,7 +165,7 @@ public class StudentAuthService {
 
         // Separate DB mode: HostelSsoService already verified the HMAC-SHA256 signature from GCESHostel
         HostelVerifyResDTO fetched = studentVerificationService.fetchHostelStudentDetails(trimmed);
-        return issueAuthResponseForVerifiedStudent(trimmed, fetched);
+        return issueAuthResponseForVerifiedStudent(trimmed, fetched, null);
     }
 
     private boolean isStudentAccount(String role, boolean isStudentRow) {
@@ -198,7 +199,32 @@ public class StudentAuthService {
                 .build();
     }
 
-    private AuthResponseDTO issueAuthResponseForVerifiedStudent(String identifier, HostelVerifyResDTO verifyRes) {
+    /**
+     * Central account checks shared by every student sign-in path: blocks disabled accounts and
+     * accounts that have not finished first-time setup, and returns the password fingerprint
+     * embedded in the session. Returns null when the central tables are not reachable
+     * (separate-database deployments verified through the GCESHostel API).
+     */
+    private String centralFingerprint(String userId) {
+        if (userId == null || !centralIdentityService.isAvailable()) return null;
+        CentralIdentityService.CentralUser user = centralIdentityService.findById(userId)
+                .orElseThrow(() -> new InvalidCredentialsException("Student account not found in hostel records."));
+        String block = CentralIdentityService.accountBlockReason(user);
+        if (block != null) {
+            throw new InvalidCredentialsException(block);
+        }
+        return CentralIdentityService.fingerprint(user.passwordHash());
+    }
+
+    private String issueToken(StudentDetails student, String userId) {
+        String fp = centralFingerprint(userId);
+        return fp != null
+                ? jwtUtil.generateToken(student.getRegisterNo(), student.getStudentId(), userId, fp)
+                : jwtUtil.generateToken(student.getRegisterNo(), student.getStudentId());
+    }
+
+    private AuthResponseDTO issueAuthResponseForVerifiedStudent(String identifier, HostelVerifyResDTO verifyRes, String userId) {
+        centralFingerprint(userId); // reject blocked accounts before creating or updating records
         String regNo = (verifyRes != null && verifyRes.getRegisterNo() != null && !verifyRes.getRegisterNo().isBlank())
                 ? verifyRes.getRegisterNo().trim()
                 : identifier;
@@ -220,24 +246,28 @@ public class StudentAuthService {
             student = existingStudentOpt.get();
             boolean updated = false;
             if (verifyRes != null) {
+                // GCESHostel is the source of truth for identity fields: keep them in step.
                 if (verifyRes.getName() != null && !verifyRes.getName().isBlank()
-                        && ("Student".equals(student.getName()) || student.getName() == null || student.getName().isBlank())) {
+                        && !verifyRes.getName().trim().equals(student.getName())) {
                     student.setName(verifyRes.getName().trim());
                     updated = true;
                 }
                 if (verifyRes.getDepartment() != null && !verifyRes.getDepartment().isBlank()
-                        && ("GENERAL".equals(student.getDepartment()) || student.getDepartment() == null || student.getDepartment().isBlank())) {
+                        && !verifyRes.getDepartment().trim().equals(student.getDepartment())) {
                     student.setDepartment(verifyRes.getDepartment().trim());
                     updated = true;
                 }
-                if (verifyRes.getGender() != null && student.getGender() == null) {
+                if (verifyRes.getGender() != null) {
                     try {
-                        student.setGender(Gender.valueOf(verifyRes.getGender().trim().toUpperCase()));
-                        updated = true;
+                        Gender g = Gender.valueOf(verifyRes.getGender().trim().toUpperCase());
+                        if (g != student.getGender()) {
+                            student.setGender(g);
+                            updated = true;
+                        }
                     } catch (Exception ignored) {
                     }
                 }
-                if (verifyRes.getCurrentYear() != null && student.getCurrentYear() == null) {
+                if (verifyRes.getCurrentYear() != null && !verifyRes.getCurrentYear().equals(student.getCurrentYear())) {
                     student.setCurrentYear(verifyRes.getCurrentYear());
                     updated = true;
                 }
@@ -278,7 +308,7 @@ public class StudentAuthService {
             student = studentDetailsRepo.save(student);
         }
 
-        String token = jwtUtil.generateToken(student.getRegisterNo(), student.getStudentId());
+        String token = issueToken(student, userId);
 
         AuthResponseDTO response = new AuthResponseDTO();
         response.setToken(token);
@@ -291,6 +321,7 @@ public class StudentAuthService {
     }
 
     private AuthResponseDTO issueAuthResponseForHostelUser(HostelUser hostelUser) {
+        centralFingerprint(hostelUser.getId()); // reject blocked accounts before creating records
         // Resolve registerNo and rollNo
         String regNo = hostelUser.getRollNumber() != null ? String.valueOf(hostelUser.getRollNumber()) : hostelUser.getId();
         String rollNo = regNo;
@@ -345,7 +376,7 @@ public class StudentAuthService {
         }
 
         // Generate JWT token using student's register number as the subject
-        String token = jwtUtil.generateToken(student.getRegisterNo(), student.getStudentId());
+        String token = issueToken(student, hostelUser.getId());
 
         AuthResponseDTO response = new AuthResponseDTO();
         response.setToken(token);

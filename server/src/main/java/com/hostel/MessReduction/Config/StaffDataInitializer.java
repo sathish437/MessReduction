@@ -17,13 +17,15 @@ import java.util.List;
 @Slf4j
 public class StaffDataInitializer implements CommandLineRunner {
 
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+
     private final StaffUsersRepo staffUsersRepo;
     private final PasswordEncoder passwordEncoder;
     private final com.hostel.MessReduction.Repo.SystemSettingsRepo systemSettingsRepo;
 
     @Override
     public void run(String... args) {
-        log.info("Checking and initializing default accounts and system settings...");
+        log.info("Checking and initializing default positions and system settings...");
 
         // Ensure default system settings exist without overwriting saved values
         if (systemSettingsRepo.findById("REMINDER_BEFORE_ARRIVAL_DAYS").isEmpty()) {
@@ -35,10 +37,10 @@ public class StaffDataInitializer implements CommandLineRunner {
             log.info("Initialized default HOLIDAY_DEDUCTION_DAYS = 3");
         }
 
-        // Ensure MasterAdmin exists if no ADMIN account is present
+        // Ensure the MasterAdmin position exists if no ADMIN position is present
         List<StaffUsers> admins = staffUsersRepo.findByRole(Role.ADMIN);
         if (admins.isEmpty()) {
-            createStaff("MasterAdmin", "admin@gces@123", Role.ADMIN, "admin@gces.edu");
+            createStaff("MasterAdmin", Role.ADMIN, "admin@gces.edu");
         } else if (admins.size() > 1) {
             // Clean up any extra admin accounts accidentally duplicated in previous runs
             StaffUsers primary = admins.stream()
@@ -55,7 +57,7 @@ public class StaffDataInitializer implements CommandLineRunner {
 
         // Ensure Warden exists if no Warden account is present
         if (staffUsersRepo.findByRole(Role.Warden).isEmpty()) {
-            createStaff("warden", "warden123", Role.Warden, "warden@gmail.com");
+            createStaff("warden", Role.Warden, "warden@gmail.com");
         }
 
         // Ensure 8 Deputy Wardens exist for each gender and year if not present
@@ -70,10 +72,10 @@ public class StaffDataInitializer implements CommandLineRunner {
 
         // Ensure Office exists if no Office account is present
         if (staffUsersRepo.findByRole(Role.Office).isEmpty()) {
-            createStaff("office", "office123", Role.Office, "office@gmail.com");
+            createStaff("office", Role.Office, "office@gmail.com");
         }
 
-        log.info("Staff and admin accounts checked/initialized successfully");
+        log.info("Staff positions checked/initialized successfully");
     }
 
     private void ensureDeputy(String defaultUsername, String gender, Integer year) {
@@ -83,10 +85,21 @@ public class StaffDataInitializer implements CommandLineRunner {
         }
     }
 
-    private void createStaff(String username, String password, Role role, String gmail) {
+    /**
+     * Positions are work queues, not accounts: staff sign in with their own GCESHostel
+     * staff ID and are assigned to positions in GCES Office. A position's password is
+     * random and never disclosed.
+     */
+    private String unusablePassword() {
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        return passwordEncoder.encode(java.util.Base64.getEncoder().encodeToString(bytes));
+    }
+
+    private void createStaff(String username, Role role, String gmail) {
         StaffUsers staff = new StaffUsers();
         staff.setUserName(username);
-        staff.setPassword(passwordEncoder.encode(password));
+        staff.setPassword(unusablePassword());
         staff.setRole(role);
         staff.setGmail(gmail);
         staff.setPhoneNo("+917708988616"); // Added for WhatsApp testing
@@ -97,7 +110,7 @@ public class StaffDataInitializer implements CommandLineRunner {
     private void createDeputy(String username, Role role, String gender, Integer year) {
         StaffUsers staff = new StaffUsers();
         staff.setUserName(username);
-        staff.setPassword(passwordEncoder.encode("deputy123"));
+        staff.setPassword(unusablePassword());
         staff.setRole(role);
         staff.setGmail(username + "@gmail.com");
         staff.setPhoneNo("+917708988616"); // Added for WhatsApp testing

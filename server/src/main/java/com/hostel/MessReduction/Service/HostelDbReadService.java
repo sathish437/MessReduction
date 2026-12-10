@@ -65,6 +65,11 @@ public class HostelDbReadService {
         return jdbcTemplate != null;
     }
 
+    /** Read-only access to the separately configured hosteldb pool, or null when MessReduction shares hosteldb. */
+    public JdbcTemplate getJdbcTemplate() {
+        return jdbcTemplate;
+    }
+
     public Optional<HostelUserRecord> findByIdentifier(String identifier) {
         if (jdbcTemplate == null || identifier == null || identifier.isBlank()) {
             return Optional.empty();

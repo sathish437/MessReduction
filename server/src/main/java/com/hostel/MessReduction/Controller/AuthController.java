@@ -2,6 +2,8 @@ package com.hostel.MessReduction.Controller;
 
 import com.hostel.MessReduction.DTO.ReqDTO.HostelVerifyReqDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.SsoExchangeReqDTO;
+import com.hostel.MessReduction.DTO.ReqDTO.StaffSsoExchangeReqDTO;
+import com.hostel.MessReduction.DTO.ResDTO.StaffLoginResDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.StudentLoginReqDTO;
 import com.hostel.MessReduction.DTO.ResDTO.AuthResponseDTO;
 import com.hostel.MessReduction.DTO.ResDTO.HostelVerifyResDTO;
@@ -74,6 +76,34 @@ public class AuthController {
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .header("Referrer-Policy", "no-referrer")
                 .build();
+    }
+
+    @PostMapping(value = "/hostel-staff-sso", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    @Operation(summary = "Verify a signed GCESHostel staff handoff and redirect with a one-time code")
+    public ResponseEntity<Void> hostelStaffSso(
+            @RequestParam(value = "ts", required = false) String ts,
+            @RequestParam(value = "nonce", required = false) String nonce,
+            @RequestParam(value = "uid", required = false) String uid,
+            @RequestParam(value = "sig", required = false) String sig) {
+        String redirectPath;
+        try {
+            String code = hostelSsoService.verifyStaffHandoff(ts, nonce, uid, sig);
+            redirectPath = "/sso-callback?type=staff&code=" + UriUtils.encodeQueryParam(code, StandardCharsets.UTF_8);
+        } catch (HostelSsoService.SsoException ex) {
+            redirectPath = "/staff-login?error=" + UriUtils.encodeQueryParam(ex.getErrorCode(), StandardCharsets.UTF_8);
+        }
+        String location = hostelSsoService.buildFrontendRedirectUrl(redirectPath);
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(location))
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header("Referrer-Policy", "no-referrer")
+                .build();
+    }
+
+    @PostMapping("/staff-sso-exchange")
+    @Operation(summary = "Exchange a one-time staff SSO code for a staff session (409 CHOOSE_POSITION when several positions apply)")
+    public ResponseEntity<StaffLoginResDTO> staffSsoExchange(@Valid @RequestBody StaffSsoExchangeReqDTO request) {
+        return ResponseEntity.ok(hostelSsoService.exchangeStaffCode(request.getCode(), request.getRole(), request.getPosition()));
     }
 
     @PostMapping("/sso-exchange")

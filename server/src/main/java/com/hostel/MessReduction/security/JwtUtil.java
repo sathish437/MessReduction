@@ -37,6 +37,19 @@ public class JwtUtil {
         return createToken(claims, emailId);
     }
 
+    /**
+     * Student session tied to the central GCESHostel account: uid = users.id, fp = password
+     * fingerprint, so a disable or password change in GCESHostel ends the session.
+     */
+    public String generateToken(String registerNo, Long studentId, String uid, String fp) {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("studentId", studentId);
+        claims.put("role", "STUDENT");
+        if (uid != null) claims.put("uid", uid);
+        if (fp != null) claims.put("fp", fp);
+        return createToken(claims, registerNo);
+    }
+
     private String createToken(Map<String, Object> claims, String subject) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + jwtExpiration);

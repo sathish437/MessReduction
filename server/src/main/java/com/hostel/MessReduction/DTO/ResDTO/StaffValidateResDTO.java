@@ -12,4 +12,7 @@ public class StaffValidateResDTO {
     private boolean valid;
     private String username;
     private Role role;
+    /** GCESHostel staff ID and name of the signed-in person. */
+    private String staffId;
+    private String name;
 }

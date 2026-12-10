@@ -747,7 +747,7 @@ public class ReductionFormService {
             history.setFromStatus(previousStatus);
             history.setToStatus(FormStatus.PendingOffice);
             history.setEventType("Approved by Warden (Bulk)");
-            history.setPerformedBy(userName);
+            history.setPerformedBy(auditName(userName));
             history.setEventTimestamp(now);
             histories.add(history);
 
@@ -846,7 +846,7 @@ public class ReductionFormService {
             history.setFromStatus(previousStatus);
             history.setToStatus(FormStatus.PendingWarden);
             history.setEventType("Approved by Deputy Warden (Bulk)");
-            history.setPerformedBy(userName);
+            history.setPerformedBy(auditName(userName));
             history.setEventTimestamp(now);
             histories.add(history);
 
@@ -940,7 +940,7 @@ public class ReductionFormService {
             history.setFromStatus(previousStatus);
             history.setToStatus(FormStatus.Approved);
             history.setEventType("Approved by Office (Bulk)");
-            history.setPerformedBy(userName);
+            history.setPerformedBy(auditName(userName));
             history.setEventTimestamp(now);
             histories.add(history);
 
@@ -1033,7 +1033,7 @@ public class ReductionFormService {
             history.setFromStatus(previousStatus);
             history.setToStatus(FormStatus.RejectedWarden);
             history.setEventType("Rejected by Warden (Bulk)");
-            history.setPerformedBy(userName);
+            history.setPerformedBy(auditName(userName));
             history.setComment(trimmedReason);
             history.setEventTimestamp(now);
             histories.add(history);
@@ -1129,7 +1129,7 @@ public class ReductionFormService {
             history.setFromStatus(previousStatus);
             history.setToStatus(FormStatus.RejectedDeputyWarden);
             history.setEventType("Rejected by Deputy Warden (Bulk)");
-            history.setPerformedBy(userName);
+            history.setPerformedBy(auditName(userName));
             history.setComment(trimmedReason);
             history.setEventTimestamp(now);
             histories.add(history);
@@ -1219,7 +1219,7 @@ public class ReductionFormService {
             history.setFromStatus(previousStatus);
             history.setToStatus(FormStatus.RejectedOffice);
             history.setEventType("Rejected by Office (Bulk)");
-            history.setPerformedBy(userName);
+            history.setPerformedBy(auditName(userName));
             history.setComment(trimmedReason);
             history.setEventTimestamp(now);
             histories.add(history);
@@ -1266,13 +1266,27 @@ public class ReductionFormService {
         return new BulkRejectSummaryDTO(selected, rejected, failed);
     }
 
+    /**
+     * The position plus the signed-in person acting in it, e.g. "deputyWarden3 (A. Kumar, STF012)",
+     * so history records who acted even though several people may share a position over time.
+     */
+    private String auditName(String positionUsername) {
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof com.hostel.MessReduction.security.StaffUserDetails sud
+                && positionUsername != null && positionUsername.equals(sud.getUsername())) {
+            return sud.getAuditName();
+        }
+        return positionUsername;
+    }
+
     private void saveFormHistory(ReductionForm form, String eventType, FormStatus fromStatus, FormStatus toStatus, String performedBy, String comment) {
         ReductionFormHistory history = new ReductionFormHistory();
         history.setReductionForm(form);
         history.setFromStatus(fromStatus);
         history.setToStatus(toStatus);
         history.setEventType(eventType);
-        history.setPerformedBy(performedBy);
+        history.setPerformedBy(auditName(performedBy));
         history.setComment(comment);
         history.setEventTimestamp(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDateTime());
         reductionFormHistoryRepo.save(history);

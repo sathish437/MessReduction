@@ -13,11 +13,14 @@ import lombok.Setter;
 @AllArgsConstructor
 @NoArgsConstructor
 public class StaffUsersReqDTO {
-    @NotNull
+    /** Kind of position to sign in to (Warden, DeputyWarden, Office, ADMIN). Optional. */
     private Role role;
+    /** GCESHostel staff ID (or email). */
     @NotBlank
     private String userName;
     @NotBlank
     private String password;
     private String phoneNo;
+    /** Position username to act in, when the person holds several positions. Optional. */
+    private String position;
 }

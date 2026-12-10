@@ -118,6 +118,16 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(exp.getMessage(), HttpStatus.CONFLICT);
     }
 
+    @ExceptionHandler(PositionChoiceRequiredException.class)
+    public ResponseEntity<HashMap<String, Object>> handlePositionChoice(PositionChoiceRequiredException exp) {
+        HashMap<String, Object> map = new HashMap<>();
+        map.put("success", false);
+        map.put("code", "CHOOSE_POSITION");
+        map.put("message", exp.getMessage());
+        map.put("positions", exp.getPositions());
+        return new ResponseEntity<>(map, HttpStatus.CONFLICT);
+    }
+
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<HashMap<String, Object>> handleInvalidCredentials(InvalidCredentialsException exp) {
         logger.warn("Invalid credentials attempt: {}", exp.getMessage());

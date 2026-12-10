@@ -3,11 +3,8 @@ package com.hostel.MessReduction.Controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.hostel.MessReduction.DTO.ReqDTO.CompleteProfileReqDTO;
-import com.hostel.MessReduction.DTO.ReqDTO.StudentDetailsReqDTO;
-import com.hostel.MessReduction.DTO.ResDTO.StudentDetailsResDTO;
 import com.hostel.MessReduction.Entity.Gender;
 import com.hostel.MessReduction.Service.StudentAuthService;
-import com.hostel.MessReduction.Service.StudentRegistrationService;
 import com.hostel.MessReduction.security.CustomUserDetails;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,9 +36,6 @@ class StudentDetailsControllerTest {
     private ObjectMapper objectMapper;
 
     @Mock
-    private StudentRegistrationService studentRegistrationService;
-
-    @Mock
     private StudentAuthService studentAuthService;
 
     @InjectMocks
@@ -55,30 +49,14 @@ class StudentDetailsControllerTest {
     }
 
     @Test
-    @DisplayName("WF-HAPPY-01 Step 6: POST /api/student/reg successfully registers student")
-    void testRegisterStudent_Success() throws Exception {
-        StudentDetailsReqDTO req = new StudentDetailsReqDTO();
-        req.setName("Sathish Kumar");
-        req.setRegisterNo("730421104001");
-        req.setRollNo("21CS001");
-        req.setEmailId("sathish@gmail.com");
-        req.setPhoneNo("9876543210");
-        req.setGender(Gender.MALE);
-        req.setDepartment("CSE");
-        req.setDob(LocalDate.of(2003, 5, 15));
-
-        StudentDetailsResDTO res = new StudentDetailsResDTO();
-        res.setStudentId(101L);
-        res.setEmailId("sathish@gmail.com");
-
-        when(studentRegistrationService.registerStudent(any(StudentDetailsReqDTO.class))).thenReturn(res);
-
+    @DisplayName("POST /api/student/reg is retired: records come from the central GCES Hostel identity")
+    void testRegisterStudent_Retired() throws Exception {
         mockMvc.perform(post("/api/student/reg")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.studentId").value(101))
-                .andExpect(jsonPath("$.emailId").value("sathish@gmail.com"));
+                        .content("{\"registerNo\":\"730421104001\"}"))
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.success").value(false));
+        org.mockito.Mockito.verifyNoInteractions(studentAuthService);
     }
 
     @Test

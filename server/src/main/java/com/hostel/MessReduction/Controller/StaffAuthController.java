@@ -61,7 +61,11 @@ public class StaffAuthController {
             role = Role.valueOf(roleName);
         }
 
-        StaffValidateResDTO response = new StaffValidateResDTO(true, username, role);
+        StaffValidateResDTO response = new StaffValidateResDTO(true, username, role, null, null);
+        if (authentication.getPrincipal() instanceof StaffUserDetails sud) {
+            response.setStaffId(sud.getActorId());
+            response.setName(sud.getActorName());
+        }
         return ResponseEntity.ok(response);
     }
 }

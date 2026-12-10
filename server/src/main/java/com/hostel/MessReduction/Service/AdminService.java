@@ -29,7 +29,6 @@ import com.hostel.MessReduction.Entity.AuditLog;
 import com.hostel.MessReduction.Entity.Role;
 import com.hostel.MessReduction.Entity.StaffUsers;
 import com.hostel.MessReduction.Repo.AuditLogRepo;
-import com.hostel.MessReduction.Repo.AutoAcceptSettingsRepo;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.time.LocalDate;
@@ -50,10 +49,7 @@ public class AdminService {
     private final com.hostel.MessReduction.Repo.ActivityLogRepository activityLogRepository;
     private final com.hostel.MessReduction.Repo.SystemSettingsRepo systemSettingsRepo;
     private final AuditLogRepo auditLogRepo;
-    private final AutoAcceptSettingsRepo autoAcceptSettingsRepo;
     private final DepartmentService departmentService;
-    private final org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
-    private final com.hostel.MessReduction.security.StaffJwtUtil staffJwtUtil;
     private final EntityManager entityManager;
 
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
@@ -222,22 +218,13 @@ public class AdminService {
     }
 
 
+    /**
+     * Staff passwords are the person's own GCESHostel password, changed in the GCES Hostel app
+     * or GCES Office. MessReduction keeps no staff passwords of its own.
+     */
     public void updatePassword(String oldPassword, String newPassword) {
-        String currentUsername = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getName();
-        com.hostel.MessReduction.Entity.StaffUsers adminUser = staffUsersRepo.findByUserName(currentUsername)
-                .orElseThrow(() -> new com.hostel.MessReduction.CustomException.BadRequestException("Admin user not found"));
-
-        if (adminUser.getPassword().startsWith("{noop}")) {
-            String plainOld = adminUser.getPassword().substring(6);
-            if (!plainOld.equals(oldPassword)) {
-                throw new com.hostel.MessReduction.CustomException.BadRequestException("Incorrect old password");
-            }
-        } else if (!passwordEncoder.matches(oldPassword, adminUser.getPassword())) {
-            throw new com.hostel.MessReduction.CustomException.BadRequestException("Incorrect old password");
-        }
-
-        adminUser.setPassword(passwordEncoder.encode(newPassword));
-        staffUsersRepo.save(adminUser);
+        throw new com.hostel.MessReduction.CustomException.BadRequestException(
+                "Passwords are managed centrally. Change your password in the GCES Hostel app or GCES Office.");
     }
 
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
@@ -312,54 +299,25 @@ public class AdminService {
     }
 
     @org.springframework.transaction.annotation.Transactional
+    /**
+     * Updates a position's notification contact details (gmail, phone).
+     *
+     * Positions are not accounts: people sign in with their own GCESHostel staff ID and are
+     * assigned to positions from GCES Office. Position usernames stay fixed because requests
+     * are routed by them, and positions have no usable password, so neither can be changed here.
+     */
     public Map<String, Object> updateStaffCredential(Long id, UpdateStaffCredentialReqDTO dto) {
         StaffUsers staff = staffUsersRepo.findById(id)
-                .orElseThrow(() -> new com.hostel.MessReduction.CustomException.BadRequestException("Staff user not found with ID: " + id));
+                .orElseThrow(() -> new com.hostel.MessReduction.CustomException.BadRequestException("Staff position not found with ID: " + id));
 
-        String newUsername = dto.getUsername() != null ? dto.getUsername().trim() : "";
-        if (newUsername.isEmpty()) {
-            throw new com.hostel.MessReduction.CustomException.BadRequestException("Username cannot be empty");
+        if (dto.getUsername() != null && !dto.getUsername().trim().isEmpty()
+                && !dto.getUsername().trim().equals(staff.getUserName())) {
+            throw new com.hostel.MessReduction.CustomException.BadRequestException(
+                    "Position names cannot be changed: requests are routed by them. Assign people to positions in GCES Office.");
         }
-
-        String oldUsername = staff.getUserName();
-        boolean usernameChanged = !oldUsername.equals(newUsername);
-
-        if (usernameChanged) {
-            Optional<StaffUsers> existingUser = staffUsersRepo.findByUserName(newUsername);
-            if (existingUser.isPresent() && !existingUser.get().getUserId().equals(id)) {
-                throw new com.hostel.MessReduction.CustomException.BadRequestException("Username already exists.");
-            }
-        }
-
-        boolean passwordChanged = false;
         if (dto.getPassword() != null && !dto.getPassword().trim().isEmpty()) {
-            String newPassword = dto.getPassword().trim();
-            if (newPassword.length() < 4) {
-                throw new com.hostel.MessReduction.CustomException.BadRequestException("Password must be at least 4 characters long.");
-            }
-            staff.setPassword(passwordEncoder.encode(newPassword));
-            passwordChanged = true;
-        }
-
-        if (usernameChanged) {
-            staff.setUserName(newUsername);
-
-            // Update assignedDeputyWarden in active reduction forms if applicable
-            if (staff.getRole() == Role.DeputyWarden) {
-                List<com.hostel.MessReduction.Entity.ReductionForm> assignedForms = 
-                        reductionFormRepo.findByCurrentStatusAndAssignedDeputyWarden(
-                                com.hostel.MessReduction.Entity.FormStatus.PendingDeputyWarden, oldUsername);
-                for (com.hostel.MessReduction.Entity.ReductionForm form : assignedForms) {
-                    form.setAssignedDeputyWarden(newUsername);
-                }
-                reductionFormRepo.saveAll(assignedForms);
-            }
-
-            // Update auto-accept settings username if present
-            autoAcceptSettingsRepo.findByUsername(oldUsername).ifPresent(settings -> {
-                settings.setUsername(newUsername);
-                autoAcceptSettingsRepo.save(settings);
-            });
+            throw new com.hostel.MessReduction.CustomException.BadRequestException(
+                    "Positions have no password. Staff sign in with their own GCES Hostel staff ID and password.");
         }
 
         boolean contactChanged = false;
@@ -370,7 +328,6 @@ public class AdminService {
                 contactChanged = true;
             }
         }
-
         if (dto.getPhoneNo() != null) {
             String newPhone = dto.getPhoneNo().trim();
             if (!newPhone.equals(staff.getPhoneNo())) {
@@ -378,36 +335,26 @@ public class AdminService {
                 contactChanged = true;
             }
         }
-
         staffUsersRepo.save(staff);
 
-        // Record in audit log
-        String currentAdmin = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication() != null
-                ? org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getName()
-                : "MasterAdmin";
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        String currentAdmin = auth != null && auth.getPrincipal() instanceof com.hostel.MessReduction.security.StaffUserDetails sud
+                ? sud.getAuditName()
+                : (auth != null ? auth.getName() : "unknown");
 
         AuditLog auditLog = new AuditLog();
         auditLog.setEventType("STAFF_CREDENTIAL_UPDATE");
         auditLog.setPerformedBy(currentAdmin);
         auditLog.setPerformedByRole("ADMIN");
         auditLog.setTimestamp(LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")));
-        auditLog.setMessage(String.format("Admin changed credentials for: %s (ID: %d). Username: %s. Password: %s. Contact details: %s.",
-                staff.getRole(), id,
-                usernameChanged ? (oldUsername + " -> " + newUsername) : "Unchanged",
-                passwordChanged ? "Changed" : "Unchanged",
-                contactChanged ? "Updated" : "Unchanged"));
+        auditLog.setMessage(String.format("Admin updated contact details of position %s (%s, ID: %d): %s.",
+                staff.getUserName(), staff.getRole(), id, contactChanged ? "Updated" : "Unchanged"));
         auditLogRepo.save(auditLog);
 
         Map<String, Object> response = new java.util.HashMap<>();
         response.put("success", true);
-        response.put("message", "Staff credentials updated successfully");
-
-        if (usernameChanged && oldUsername.equalsIgnoreCase(currentAdmin)) {
-            String newToken = staffJwtUtil.generateToken(newUsername, staff.getRole());
-            response.put("newToken", newToken);
-            response.put("newUsername", newUsername);
-        }
-
+        response.put("message", "Position contact details updated");
         return response;
     }
 

@@ -27,14 +27,19 @@ const AdminLogin = () => {
         password: password
       });
 
-      const { token, role } = response.data;
+      const data = response.data;
 
-      if (role !== 'ADMIN') {
+      if (data.role !== 'ADMIN') {
         setError('Access denied. Admin role required.');
         return;
       }
 
-      setStaffAuth(token, username, role);
+      setStaffAuth(data.token, data.username, data.role, {
+        staffId: data.staffId,
+        name: data.name,
+        positionLabel: data.positionLabel,
+        positions: data.positions,
+      });
       navigate('/admin/dashboard');
     } catch (err) {
       setError(err.response?.data?.message || 'Login failed. Please check credentials.');
@@ -79,7 +84,7 @@ const AdminLogin = () => {
         <form onSubmit={handleLogin} className="space-y-4">
           <div className="flex w-full flex-col gap-1.5 text-left">
             <label htmlFor="admin-username" className="field-label">
-              Administrator username
+              Staff ID
             </label>
             <div className="field-shell">
               <span className="shrink-0" style={{ color: 'var(--theme-text-faint)' }}>
@@ -88,7 +93,7 @@ const AdminLogin = () => {
               <input
                 id="admin-username"
                 type="text"
-                placeholder="Enter username"
+                placeholder="GCES Hostel staff ID or email"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"

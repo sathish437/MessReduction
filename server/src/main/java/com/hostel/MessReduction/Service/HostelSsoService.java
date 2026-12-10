@@ -27,7 +27,15 @@ public class HostelSsoService {
     private static final String SSO_DOMAIN_PREFIX = "HOSTEL_STUDENT_SSO";
     private static final long CODE_TTL_SECONDS = 60L;
 
+    /** GCESHostel -> app staff handoff (see GCESHostel AppSsoSigner). */
+    private static final String APP_SSO_V2_PREFIX = "GCES_APP_SSO_V2";
+    private static final String AUDIENCE = "MESS_REDUCTION";
+    /** A staff code may be retried after a position choice, so it lives a little longer. */
+    private static final long STAFF_CODE_TTL_SECONDS = 120L;
+
     private final StudentAuthService studentAuthService;
+    private final StaffAuthService staffAuthService;
+    private final CentralIdentityService centralIdentityService;
     private final String ssoSecret;
     private final long timestampWindowSeconds;
     private final String frontendUrl;
@@ -35,13 +43,18 @@ public class HostelSsoService {
 
     private final ConcurrentHashMap<String, Instant> usedNonces = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, SsoCodeEntry> ssoCodes = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, StaffCodeEntry> staffCodes = new ConcurrentHashMap<>();
 
     public HostelSsoService(
             StudentAuthService studentAuthService,
+            StaffAuthService staffAuthService,
+            CentralIdentityService centralIdentityService,
             @Value("${app.hostel.sso-secret:}") String ssoSecret,
             @Value("${app.hostel.sso-window-seconds:60}") long timestampWindowSeconds,
             @Value("${app.frontend.url:}") String frontendUrl) {
         this.studentAuthService = studentAuthService;
+        this.staffAuthService = staffAuthService;
+        this.centralIdentityService = centralIdentityService;
         this.ssoSecret = ssoSecret != null ? ssoSecret.trim() : "";
         this.timestampWindowSeconds = timestampWindowSeconds > 0 ? timestampWindowSeconds : 60L;
         this.frontendUrl = frontendUrl != null ? frontendUrl.trim().replaceAll("/+$", "") : "";
@@ -107,7 +120,8 @@ public class HostelSsoService {
             authResponse = studentAuthService.loginBySsoIdentifier(trimmedRegno);
         } catch (InvalidCredentialsException e) {
             String msg = e.getMessage() != null ? e.getMessage().toLowerCase(Locale.ROOT) : "";
-            String errorCode = msg.contains("disabled") ? "sso_account_disabled" : "sso_user_not_found";
+            String errorCode = msg.contains("disabled") ? "sso_account_disabled"
+                    : msg.contains("first-time setup") ? "sso_setup_required" : "sso_user_not_found";
             throw new SsoException(errorCode, e.getMessage());
         }
 
@@ -132,6 +146,80 @@ public class HostelSsoService {
         return entry.authResponse();
     }
 
+    /**
+     * Verifies a signed GCESHostel staff handoff (v2: audience MESS_REDUCTION, uid = GCESHostel
+     * users.id) and returns a one-time code. The session itself is issued at exchange time so the
+     * person can choose a position when they hold several.
+     */
+    public String verifyStaffHandoff(String ts, String nonce, String uid, String sig) {
+        if (!isConfigured()) {
+            logger.error("Hostel staff SSO rejected: MESSREDUCTION_SSO_SECRET is not configured.");
+            throw new SsoException("sso_not_configured", "Staff SSO is not configured.");
+        }
+        if (isBlank(ts) || isBlank(nonce) || isBlank(uid) || isBlank(sig)) {
+            throw new SsoException("sso_invalid_request", "Missing required SSO parameters.");
+        }
+        String trimmedTs = ts.trim();
+        String trimmedNonce = nonce.trim();
+        String trimmedUid = uid.trim();
+        long tsEpoch;
+        try {
+            tsEpoch = Long.parseLong(trimmedTs);
+        } catch (NumberFormatException e) {
+            throw new SsoException("sso_invalid_request", "Invalid SSO timestamp.");
+        }
+        Instant now = Instant.now();
+        if (Math.abs(now.getEpochSecond() - tsEpoch) > timestampWindowSeconds) {
+            throw new SsoException("sso_expired", "SSO request has expired.");
+        }
+        String expected = computeAppSignature(ssoSecret, AUDIENCE, trimmedTs, trimmedNonce, trimmedUid);
+        if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                sig.trim().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8))) {
+            logger.warn("Hostel staff SSO rejected: signature mismatch for uid '{}'.", trimmedUid);
+            throw new SsoException("sso_invalid_signature", "Invalid SSO signature.");
+        }
+        if (usedNonces.size() > 1000) {
+            cleanupExpiredEntries();
+        }
+        if (usedNonces.putIfAbsent("staff:" + trimmedNonce, now.plusSeconds(timestampWindowSeconds * 2)) != null) {
+            throw new SsoException("sso_replay", "SSO request has already been used.");
+        }
+        CentralIdentityService.CentralUser user = centralIdentityService.findById(trimmedUid).orElse(null);
+        if (user == null || !user.staff()) {
+            throw new SsoException("sso_user_not_found", "Staff account not found.");
+        }
+        if (CentralIdentityService.accountBlockReason(user) != null) {
+            throw new SsoException("sso_account_disabled", CentralIdentityService.accountBlockReason(user));
+        }
+        String code = generateOneTimeCode();
+        staffCodes.put(code, new StaffCodeEntry(trimmedUid, now.plusSeconds(STAFF_CODE_TTL_SECONDS)));
+        return code;
+    }
+
+    /**
+     * Exchanges a staff SSO code for a staff session. When the person must choose a position
+     * (409 CHOOSE_POSITION) the code stays valid until it expires so the choice can be sent.
+     */
+    public com.hostel.MessReduction.DTO.ResDTO.StaffLoginResDTO exchangeStaffCode(
+            String code, com.hostel.MessReduction.Entity.Role role, String position) {
+        if (isBlank(code)) {
+            throw new InvalidCredentialsException("Invalid or expired SSO code.");
+        }
+        String key = code.trim();
+        StaffCodeEntry entry = staffCodes.get(key);
+        if (entry == null || Instant.now().isAfter(entry.expiresAt())) {
+            staffCodes.remove(key);
+            throw new InvalidCredentialsException("Invalid or expired SSO code.");
+        }
+        CentralIdentityService.CentralUser user = centralIdentityService.findById(entry.userId())
+                .orElseThrow(() -> new InvalidCredentialsException("Staff account not found."));
+        com.hostel.MessReduction.DTO.ResDTO.StaffLoginResDTO result = staffAuthService.issueSession(user, role, position);
+        if (!staffCodes.remove(key, entry)) {
+            throw new InvalidCredentialsException("Invalid or expired SSO code.");
+        }
+        return result;
+    }
+
     public String buildFrontendRedirectUrl(String pathWithQuery) {
         if (frontendUrl.isEmpty()) {
             return pathWithQuery;
@@ -144,11 +232,20 @@ public class HostelSsoService {
         Instant now = Instant.now();
         usedNonces.entrySet().removeIf(entry -> now.isAfter(entry.getValue()));
         ssoCodes.entrySet().removeIf(entry -> now.isAfter(entry.getValue().expiresAt()));
+        staffCodes.entrySet().removeIf(entry -> now.isAfter(entry.getValue().expiresAt()));
+    }
+
+    /** HMAC-SHA256 over "GCES_APP_SSO_V2\n{audience}\n{ts}\n{nonce}\n{uid}", lowercase hex. */
+    static String computeAppSignature(String secret, String audience, String ts, String nonce, String uid) {
+        return hmacHex(secret, APP_SSO_V2_PREFIX + "\n" + audience + "\n" + ts + "\n" + nonce + "\n" + uid);
     }
 
     static String computeSignature(String secret, String ts, String nonce, String regno) {
+        return hmacHex(secret, SSO_DOMAIN_PREFIX + "\n" + ts + "\n" + nonce + "\n" + regno);
+    }
+
+    private static String hmacHex(String secret, String canonical) {
         try {
-            String canonical = SSO_DOMAIN_PREFIX + "\n" + ts + "\n" + nonce + "\n" + regno;
             Mac mac = Mac.getInstance(HMAC_ALGORITHM);
             mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), HMAC_ALGORITHM));
             byte[] raw = mac.doFinal(canonical.getBytes(StandardCharsets.UTF_8));
@@ -173,6 +270,9 @@ public class HostelSsoService {
     }
 
     private record SsoCodeEntry(AuthResponseDTO authResponse, Instant expiresAt) {
+    }
+
+    private record StaffCodeEntry(String userId, Instant expiresAt) {
     }
 
     public static class SsoException extends RuntimeException {

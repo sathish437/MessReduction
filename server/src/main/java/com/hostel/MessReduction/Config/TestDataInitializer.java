@@ -43,11 +43,21 @@ public class TestDataInitializer implements CommandLineRunner {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    /**
+     * Fake students and forms are for local development only. Students come from the central
+     * GCESHostel identity, so they are never seeded unless explicitly enabled.
+     */
+    @org.springframework.beans.factory.annotation.Value("${app.seed-test-data:false}")
+    private boolean seedTestData;
+
     @Override
     public void run(String... args) throws Exception {
         seedDepartments();
-        seedTestStudents();
-        seedDeputyWarden4Forms();
+        if (seedTestData) {
+            logger.warn("app.seed-test-data=true: seeding fake test students and forms (development only).");
+            seedTestStudents();
+            seedDeputyWarden4Forms();
+        }
 
         try {
             jdbcTemplate.execute("SELECT setval('mr_student_details_student_id_seq', COALESCE((SELECT MAX(student_id) FROM mr_student_details), 0) + 1, false)");

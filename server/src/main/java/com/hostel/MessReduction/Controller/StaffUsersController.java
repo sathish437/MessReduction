@@ -148,6 +148,7 @@ public class StaffUsersController {
     }
 
     @DeleteMapping("/staff/forms/delete-all")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<String> deleteAllForms(Authentication authentication) {
         reductionFormService.deleteAllReductionForms();
         return ResponseEntity.ok("All reduction forms deleted successfully");

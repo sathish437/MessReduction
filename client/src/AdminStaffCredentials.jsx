@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   MdSearch, MdRefresh, MdEdit, MdVpnKey, MdLock,
   MdSupervisorAccount, MdShield, MdPerson, MdCheckCircle,
-  MdVisibility, MdVisibilityOff, MdClose, MdPhone, MdEmail,
+  MdClose, MdPhone, MdEmail,
   MdBusinessCenter, MdSchool, MdPeople
 } from 'react-icons/md';
 import { getStaffCredentials, updateStaffCredential } from './api/staffCredentialService';
@@ -22,13 +22,9 @@ const AdminStaffCredentials = () => {
   const [editingStaff, setEditingStaff] = useState(null);
   const [formData, setFormData] = useState({
     username: '',
-    password: '',
-    confirmPassword: '',
     gmail: '',
     phoneNo: ''
   });
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [formErrors, setFormErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
@@ -61,14 +57,10 @@ const AdminStaffCredentials = () => {
     setEditingStaff(staff);
     setFormData({
       username: staff.username || '',
-      password: '',
-      confirmPassword: '',
       gmail: staff.gmail || '',
       phoneNo: staff.phoneNo || ''
     });
     setFormErrors({});
-    setShowPassword(false);
-    setShowConfirmPassword(false);
     setShowEditModal(true);
   };
 
@@ -86,17 +78,6 @@ const AdminStaffCredentials = () => {
       }
     }
 
-    if (formData.password) {
-      if (formData.password.length < 4) {
-        errors.password = 'Password must be at least 4 characters long.';
-      }
-      if (formData.password !== formData.confirmPassword) {
-        errors.confirmPassword = 'Passwords do not match.';
-      }
-    } else if (formData.confirmPassword) {
-      errors.password = 'Please enter a new password.';
-    }
-
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -109,29 +90,17 @@ const AdminStaffCredentials = () => {
     try {
       const payload = {
         username: formData.username.trim(),
-        password: formData.password ? formData.password.trim() : undefined,
         gmail: formData.gmail ? formData.gmail.trim() : undefined,
         phoneNo: formData.phoneNo ? formData.phoneNo.trim() : undefined
       };
 
       const res = await updateStaffCredential(editingStaff.id, payload);
 
-      // If user changed their own admin username, update stored token to avoid auth lookup failure
-      if (res.newToken) {
-        localStorage.setItem('auth_token', res.newToken);
-        if (res.newUsername) {
-          localStorage.setItem('staff_username', res.newUsername);
-        }
-      }
-
-      showNotification(res.message || 'Staff credentials updated successfully.', 'success');
+      showNotification(res.message || 'Position contact details updated.', 'success');
       setShowEditModal(false);
       fetchStaff();
     } catch (err) {
       const errMsg = err.response?.data?.message || err.message || 'Failed to update credentials';
-      if (errMsg.toLowerCase().includes('already exists')) {
-        setFormErrors(prev => ({ ...prev, username: 'Username already exists.' }));
-      }
       showNotification(errMsg, 'error');
     } finally {
       setSaving(false);
@@ -204,8 +173,8 @@ const AdminStaffCredentials = () => {
       {/* Page Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="page-title">Staff credentials</h1>
-          <p className="page-subtitle">Login usernames and authentication details for hostel staff accounts.</p>
+          <h1 className="page-title">Staff positions</h1>
+          <p className="page-subtitle">Mess Reduction positions and their notification contacts. Staff sign in with their own GCES Hostel staff ID; assign people to positions in GCES Office.</p>
         </div>
         <span className="badge badge-neutral self-start sm:self-auto">{staffList.length} accounts</span>
       </div>
@@ -217,7 +186,7 @@ const AdminStaffCredentials = () => {
             <MdSearch size={16} style={{ color: 'var(--theme-text-faint)' }} />
             <input
               type="text"
-              placeholder="Search username, role or email"
+              placeholder="Search position, role or email"
               className="w-full flex-1 bg-transparent text-[13px] font-medium focus:outline-none"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -296,17 +265,11 @@ const AdminStaffCredentials = () => {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="grid grid-cols-1 gap-2 text-xs">
                   <div className="rounded-[var(--radius-sm)] p-2" style={{ background: 'var(--theme-card-muted)', border: '1px solid var(--theme-border)' }}>
-                    <span className="section-label">Username</span>
+                    <span className="section-label">Position</span>
                     <span className="mt-0.5 block truncate font-mono text-[12px] font-semibold text-[var(--theme-text-primary)]">
                       {staff.username}
-                    </span>
-                  </div>
-                  <div className="rounded-[var(--radius-sm)] p-2" style={{ background: 'var(--theme-card-muted)', border: '1px solid var(--theme-border)' }}>
-                    <span className="section-label">Password</span>
-                    <span className="mt-0.5 block font-mono text-[12px] tracking-[0.18em] text-[var(--theme-text-secondary)]">
-                      ••••••••
                     </span>
                   </div>
                 </div>
@@ -340,8 +303,7 @@ const AdminStaffCredentials = () => {
             <thead>
               <tr>
                 <th>Staff role</th>
-                <th>Username</th>
-                <th>Password</th>
+                <th>Position</th>
                 <th>Contact details</th>
                 <th className="text-center">Action</th>
               </tr>
@@ -396,14 +358,6 @@ const AdminStaffCredentials = () => {
                         </span>
                       </td>
 
-                      {/* Masked Password */}
-                      <td>
-                        <div className="flex w-fit items-center gap-1.5 rounded-[6px] border border-[var(--theme-border)] bg-[var(--theme-card-muted)] px-2.5 py-1 font-mono text-[12px] tracking-[0.18em] text-[var(--theme-text-secondary)]">
-                          <MdLock size={13} className="shrink-0" style={{ color: 'var(--theme-text-faint)' }} />
-                          <span>••••••••</span>
-                        </div>
-                      </td>
-
                       {/* Contact Details */}
                       <td className="space-y-0.5 text-[12px] text-[var(--theme-text-secondary)]">
                         {staff.gmail && (
@@ -426,7 +380,7 @@ const AdminStaffCredentials = () => {
                           onClick={() => handleOpenEdit(staff)}
                           className="inline-flex items-center gap-1.5 rounded-[6px] border px-3 py-1.5 text-[11.5px] font-semibold transition-colors"
                           style={{ background: 'var(--color-accent-soft)', borderColor: 'var(--color-accent-border)', color: 'var(--color-accent)' }}
-                          title="Edit staff credentials"
+                          title="Edit position contact details"
                         >
                           <MdEdit size={14} /> Edit
                         </button>
@@ -481,10 +435,10 @@ const AdminStaffCredentials = () => {
                     </div>
                     <div>
                       <h3 className="text-[15px] font-semibold leading-tight text-[var(--theme-text-primary)]">
-                        Edit staff credentials
+                        Edit position contacts
                       </h3>
                       <p className="mt-0.5 text-[11.5px] text-[var(--theme-text-secondary)]">
-                        Update username, password or contact details
+                        Notification email and phone for this position
                       </p>
                     </div>
                   </div>
@@ -527,27 +481,10 @@ const AdminStaffCredentials = () => {
                       </p>
                     </div>
 
-                    {/* Username Input */}
+                    {/* Position name (fixed: requests are routed by it) */}
                     <div>
-                      <label className="field-label" htmlFor="staff-username">Username <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                      <input
-                        id="staff-username"
-                        type="text"
-                        required
-                        value={formData.username}
-                        onChange={(e) => {
-                          setFormData({ ...formData, username: e.target.value });
-                          if (formErrors.username) setFormErrors({ ...formErrors, username: '' });
-                        }}
-                        placeholder="e.g. warden"
-                        className="w-full font-mono text-[13px]"
-                        style={formErrors.username ? { borderColor: 'var(--color-danger)' } : undefined}
-                      />
-                      {formErrors.username && (
-                        <span className="mt-1 block text-[11px] font-medium" style={{ color: 'var(--color-danger)' }}>
-                          {formErrors.username}
-                        </span>
-                      )}
+                      <span className="field-label">Position</span>
+                      <div className="font-mono text-[13px] text-[var(--theme-text-primary)]">{formData.username}</div>
                     </div>
 
                     {/* Contact Details (Email & Phone) */}
@@ -586,79 +523,13 @@ const AdminStaffCredentials = () => {
                       </div>
                     </div>
 
-                    {/* New Password Input */}
-                    <div>
-                      <label className="field-label" htmlFor="staff-password">New password</label>
-                      <div className="relative">
-                        <input
-                          id="staff-password"
-                          type={showPassword ? 'text' : 'password'}
-                          value={formData.password}
-                          onChange={(e) => {
-                            setFormData({ ...formData, password: e.target.value });
-                            if (formErrors.password) setFormErrors({ ...formErrors, password: '' });
-                          }}
-                          placeholder="Leave blank to keep unchanged"
-                          className="w-full pr-9 text-[13px]"
-                          style={formErrors.password ? { borderColor: 'var(--color-danger)' } : undefined}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword(!showPassword)}
-                          aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--theme-text-faint)] transition-colors hover:text-[var(--theme-text-primary)]"
-                        >
-                          {showPassword ? <MdVisibilityOff size={16} /> : <MdVisibility size={16} />}
-                        </button>
-                      </div>
-                      {formErrors.password && (
-                        <span className="mt-1 block text-[11px] font-medium" style={{ color: 'var(--color-danger)' }}>
-                          {formErrors.password}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Confirm Password Input */}
-                    {formData.password && (
-                      <div>
-                        <label className="field-label" htmlFor="staff-confirm-password">Confirm password <span style={{ color: 'var(--color-danger)' }}>*</span></label>
-                        <div className="relative">
-                          <input
-                            id="staff-confirm-password"
-                            type={showConfirmPassword ? 'text' : 'password'}
-                            value={formData.confirmPassword}
-                            onChange={(e) => {
-                              setFormData({ ...formData, confirmPassword: e.target.value });
-                              if (formErrors.confirmPassword) setFormErrors({ ...formErrors, confirmPassword: '' });
-                            }}
-                            placeholder="Re-enter new password"
-                            className="w-full pr-9 text-[13px]"
-                            style={formErrors.confirmPassword ? { borderColor: 'var(--color-danger)' } : undefined}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                            aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--theme-text-faint)] transition-colors hover:text-[var(--theme-text-primary)]"
-                          >
-                            {showConfirmPassword ? <MdVisibilityOff size={16} /> : <MdVisibility size={16} />}
-                          </button>
-                        </div>
-                        {formErrors.confirmPassword && (
-                          <span className="mt-1 block text-[11px] font-medium" style={{ color: 'var(--color-danger)' }}>
-                            {formErrors.confirmPassword}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
                     {/* Security Note */}
                     <div
                       className="rounded-[var(--radius-sm)] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--theme-text-secondary)]"
                       style={{ background: 'var(--theme-card-muted)', border: '1px solid var(--theme-border)' }}
                     >
-                      <span className="font-semibold text-[var(--theme-text-primary)]">Security note: </span>
-                      Passwords are encrypted with BCrypt. Leave the password field empty to keep the existing password.
+                      Positions are not sign-in accounts. Staff sign in with their own GCES Hostel staff ID and
+                      password, and are assigned to positions by the Hostel Office in GCES Office.
                     </div>
                   </div>
 

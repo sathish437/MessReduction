@@ -1,14 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  FiCheckCircle,
-  FiAlertTriangle,
-  FiXCircle,
-  FiInfo,
-  FiX,
-  FiLogIn
-} from 'react-icons/fi';
+import { CheckCircle2 as FiCheckCircle, AlertTriangle as FiAlertTriangle, XCircle as FiXCircle, Info as FiInfo, X as FiX, LogIn as FiLogIn } from 'lucide-react';
 
 const TYPE_CONFIG = {
   success: {
@@ -104,7 +97,7 @@ export default function Toast({ toast, onClose, onLogin }) {
             style={{
               background: 'var(--theme-card)',
               border: '1px solid var(--theme-border)',
-              boxShadow: 'var(--shadow-raised)'
+              boxShadow: 'var(--shadow-popover)'
             }}
           >
             <span
@@ -121,7 +114,7 @@ export default function Toast({ toast, onClose, onLogin }) {
                 border: `1px solid ${config.chipBorder}`
               }}
             >
-              <IconComponent className="text-lg" />
+              <IconComponent size={18} aria-hidden="true" />
             </div>
 
             <div className="flex-1 min-w-0">

@@ -1,6 +1,7 @@
 import { useTheme } from './context/ThemeContext';
 import { FiSun, FiMoon, FiSettings, FiX, FiLogOut } from 'react-icons/fi';
 import React, { useState, useEffect } from 'react';
+import { initialsOf } from './lib/requests';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -15,7 +16,16 @@ import AdminStaffCredentials from './AdminStaffCredentials';
 import AdminSettings from './AdminSettings';
 import logo from './assets/1000088399.png';
 
+const readAdminPerson = () => {
+  try {
+    return JSON.parse(localStorage.getItem('staff_data') || '{}') || {};
+  } catch {
+    return {};
+  }
+};
+
 const AdminLayout = () => {
+  const [adminPerson] = useState(readAdminPerson);
   const { isDark, toggleTheme } = useTheme();
 
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth >= 768);
@@ -102,7 +112,15 @@ const AdminLayout = () => {
   const expanded = isMobile ? true : sidebarOpen;
 
   return (
-    <div className="flex min-h-screen w-full overflow-x-hidden bg-[var(--theme-bg)] text-[var(--theme-text-primary)]">
+    <div className="relative flex min-h-screen w-full overflow-x-hidden bg-[var(--theme-bg)] text-[var(--theme-text-primary)]">
+      {/* Desktop: sidebar background spans the whole page, so it never stops short on long pages */}
+      {!isMobile && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 z-0 border-r border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] transition-[width] duration-200"
+          style={{ width: sidebarOpen ? 260 : 76 }}
+        />
+      )}
       {/* Mobile Backdrop */}
       <AnimatePresence>
         {isMobile && sidebarOpen && (
@@ -121,13 +139,13 @@ const AdminLayout = () => {
         initial={isMobile ? { x: -260 } : { width: 260 }}
         animate={isMobile ? { x: sidebarOpen ? 0 : -260, width: 260 } : { width: sidebarOpen ? 260 : 76, x: 0 }}
         transition={{ type: 'tween', duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-        className="fixed top-0 bottom-0 left-0 z-40 flex h-screen h-[100dvh] min-h-screen flex-col border-r border-white/[0.08]"
-        style={{ background: 'var(--theme-header)' }}
+        className="fixed top-0 bottom-0 left-0 z-40 flex h-screen h-[100dvh] min-h-screen flex-col border-r border-[var(--sidebar-border)]"
+        style={{ background: 'var(--sidebar-bg)' }}
       >
         {/* Brand */}
-        <div className="flex h-16 items-center justify-between gap-2 border-b border-white/[0.08] px-4">
+        <div className="flex h-16 items-center justify-between gap-2 border-b border-[var(--sidebar-border)] px-4">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-white/10 bg-white/[0.07]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-[var(--theme-border)] bg-[var(--theme-card)]">
               <img src={logo} alt="GCES emblem" className="h-7 w-7 object-contain" />
             </span>
             <AnimatePresence>
@@ -138,10 +156,10 @@ const AdminLayout = () => {
                   exit={{ opacity: 0 }}
                   className="min-w-0 leading-tight"
                 >
-                  <p className="truncate text-[10px] font-medium uppercase tracking-[0.12em] text-white/55">
+                  <p className="truncate text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--theme-text-faint)]">
                     Administration
                   </p>
-                  <p className="truncate text-[13.5px] font-semibold text-white">Mess Reduction</p>
+                  <p className="truncate text-[13.5px] font-semibold text-[var(--theme-text-primary)]">Mess Reduction</p>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -150,7 +168,7 @@ const AdminLayout = () => {
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
               aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-              className="shrink-0 rounded-[var(--radius-sm)] p-1.5 text-white/55 transition-colors hover:bg-white/10 hover:text-white"
+              className="shrink-0 rounded-[var(--radius-sm)] p-1.5 text-[var(--theme-text-faint)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--theme-text-primary)]"
             >
               <MdMenu size={18} />
             </button>
@@ -172,13 +190,13 @@ const AdminLayout = () => {
                 aria-current={isActive ? 'page' : undefined}
                 title={item.label}
                 className={`relative flex w-full items-center rounded-[var(--radius-md)] px-3 py-2.5 text-left text-sm font-medium transition-all ${
-                  isActive ? 'bg-[#1D4ED8] text-white shadow-sm font-semibold' : 'text-[#CBD5E1] hover:bg-[#17375E] hover:text-white'
+                  isActive ? 'bg-[var(--sidebar-active)] text-[var(--sidebar-text-active)] font-semibold' : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--theme-text-primary)]'
                 } ${expanded ? 'gap-3' : 'justify-center'}`}
               >
                 {isActive && (
                   <motion.span
                     layoutId="admin-active-indicator"
-                    className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-white"
+                    className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-[var(--color-accent)]"
                   />
                 )}
                 <span className="shrink-0">{item.icon}</span>
@@ -200,10 +218,10 @@ const AdminLayout = () => {
         </nav>
 
         {/* Footer actions */}
-        <div className="mt-auto shrink-0 border-t border-white/[0.08] p-2.5">
+        <div className="mt-auto shrink-0 border-t border-[var(--sidebar-border)] p-2.5">
           <button
             onClick={handleLogout}
-            className={`flex w-full items-center rounded-[var(--radius-md)] px-2.5 py-2.5 text-white/60 transition-colors hover:bg-rose-500/15 hover:text-rose-200 ${
+            className={`flex w-full items-center rounded-[var(--radius-md)] px-2.5 py-2.5 text-[var(--sidebar-text)] transition-colors hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger)] ${
               expanded ? 'gap-3' : 'justify-center'
             }`}
             title="Sign out"
@@ -262,14 +280,15 @@ const AdminLayout = () => {
             <div className="mx-1 hidden h-6 w-px bg-[var(--theme-border)] sm:block" />
 
             <div className="hidden text-right sm:block">
-              <p className="text-[12px] font-semibold leading-tight text-[var(--theme-text-primary)]">Master Admin</p>
-              <p className="text-[10.5px] leading-tight text-[var(--theme-text-secondary)]">Administrator</p>
+              <p className="text-[12px] font-semibold leading-tight text-[var(--theme-text-primary)]">{adminPerson.name || 'Administrator'}</p>
+              <p className="text-[10.5px] leading-tight text-[var(--theme-text-secondary)]">{adminPerson.positionLabel || 'Administrator'}</p>
             </div>
             <span
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[11.5px] font-semibold text-white"
               style={{ background: 'var(--theme-btn-primary)' }}
+              aria-hidden="true"
             >
-              A
+              {initialsOf(adminPerson.name || 'Administrator')}
             </span>
           </div>
         </header>

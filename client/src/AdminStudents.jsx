@@ -1,3 +1,4 @@
+import { X, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -377,7 +378,7 @@ const AdminStudents = () => {
                   >
                     {col.label}{' '}
                     <span className="text-[10px] text-[var(--theme-text-faint)]">
-                      {sortBy === col.key ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}
+                      {sortBy === col.key ? (sortDir === 'asc' ? <ArrowUp size={12} className="inline" aria-label="sorted ascending" /> : <ArrowDown size={12} className="inline" aria-label="sorted descending" />) : <ArrowUpDown size={12} className="inline" aria-hidden="true" />}
                     </span>
                   </th>
                 ))}
@@ -547,7 +548,7 @@ const AdminStudents = () => {
                 aria-label="Close"
                 className="rounded-[var(--radius-sm)] p-1.5 text-[var(--theme-text-faint)] transition-colors hover:bg-[var(--theme-bg-soft)] hover:text-[var(--theme-text-primary)]"
               >
-                ✕
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
 
@@ -661,7 +662,7 @@ const AdminStudents = () => {
                 aria-label="Close"
                 className="rounded-[var(--radius-sm)] p-1.5 text-[var(--theme-text-faint)] transition-colors hover:bg-[var(--theme-bg-soft)] hover:text-[var(--theme-text-primary)]"
               >
-                ✕
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
 

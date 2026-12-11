@@ -34,8 +34,7 @@ const AdminLayout = () => {
   // Admin Settings Modal State
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [reminderOffset, setReminderOffset] = useState(3);
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [settingsToast, setSettingsToast] = useState(null);
+  const [settingsToast] = useState(null);
 
   const fetchSettings = async () => {
     try {
@@ -51,24 +50,6 @@ const AdminLayout = () => {
   useEffect(() => {
     fetchSettings();
   }, []);
-
-  const handleSaveSettings = async () => {
-    if (reminderOffset < 1) return;
-    setSavingSettings(true);
-    try {
-      await apiClient.put('/api/admin/settings/reminder-offset', { reminderDays: Number(reminderOffset) });
-      setSettingsToast({ message: "Reminder offset setting saved successfully", type: "success" });
-      setTimeout(() => {
-        setSettingsToast(null);
-        setShowSettingsModal(false);
-      }, 1200);
-    } catch (e) {
-      setSettingsToast({ message: e.response?.data?.message || "Failed to save settings", type: "error" });
-      setTimeout(() => setSettingsToast(null), 3000);
-    } finally {
-      setSavingSettings(false);
-    }
-  };
 
   useEffect(() => {
     const handleResize = () => {
@@ -369,40 +350,13 @@ const AdminLayout = () => {
                     </div>
                   )}
 
-                  <label htmlFor="reminder-offset" className="field-label">
-                    Reminder before arrival (days)
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      id="reminder-offset"
-                      type="number"
-                      min="1"
-                      max="30"
-                      value={reminderOffset}
-                      onChange={(e) => setReminderOffset(Math.max(1, parseInt(e.target.value) || 1))}
-                      className="w-24 text-[13px] font-semibold"
-                    />
-                    <span className="text-xs text-[var(--theme-text-secondary)]">days</span>
-                  </div>
-
-                  <p className="section-label mt-5">Quick presets</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {[1, 2, 3, 5, 7].map(num => (
-                      <button
-                        key={num}
-                        type="button"
-                        onClick={() => setReminderOffset(num)}
-                        className={`rounded-[var(--radius-sm)] px-3 py-1.5 text-[11.5px] font-semibold transition-colors ${
-                          Number(reminderOffset) === num
-                            ? 'text-white'
-                            : 'border border-[var(--theme-border)] text-[var(--theme-text-secondary)] hover:bg-[var(--theme-bg-soft)] hover:text-[var(--theme-text-primary)]'
-                        }`}
-                        style={Number(reminderOffset) === num ? { background: 'var(--theme-btn-primary)' } : undefined}
-                      >
-                        {num} {num === 1 ? 'day' : 'days'}
-                      </button>
-                    ))}
-                  </div>
+                  <p className="field-label">Reminder before arrival</p>
+                  <p className="text-[13px] font-semibold text-[var(--theme-text-primary)]">
+                    {reminderOffset} {Number(reminderOffset) === 1 ? 'day' : 'days'}
+                  </p>
+                  <p className="mt-4 rounded-[var(--radius-md)] border border-[var(--theme-border)] bg-[var(--theme-bg-soft)] px-3.5 py-2.5 text-[12px] leading-relaxed text-[var(--theme-text-secondary)]">
+                    Mess Reduction settings are managed centrally in GCES Office, under Application settings. Changes made there apply here immediately.
+                  </p>
 
                   <p className="mt-5 border-t border-[var(--theme-border)] pt-3 text-[11.5px] leading-relaxed text-[var(--theme-text-secondary)]">
                     Reminders are sent this many days before a student's arrival date for every approved mess reduction request.
@@ -417,21 +371,7 @@ const AdminLayout = () => {
                     onClick={() => setShowSettingsModal(false)}
                     className="btn btn-secondary w-full sm:w-auto"
                   >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleSaveSettings}
-                    disabled={savingSettings}
-                    className="btn btn-primary w-full sm:w-auto"
-                  >
-                    {savingSettings ? (
-                      <>
-                        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                        Saving…
-                      </>
-                    ) : (
-                      'Save settings'
-                    )}
+                    Close
                   </button>
                 </div>
               </motion.div>

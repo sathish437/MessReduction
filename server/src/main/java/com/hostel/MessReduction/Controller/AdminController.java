@@ -104,7 +104,9 @@ public class AdminController {
     public ResponseEntity<java.util.Map<String, Object>> getSystemSettings() {
         return ResponseEntity.ok(java.util.Map.of(
                 "reminderDays", adminService.getReminderOffsetDays(),
-                "deductionDays", adminService.getHolidayDeductionDays()
+                "deductionDays", adminService.getHolidayDeductionDays(),
+                "dailySubmissionLimit", adminService.getDailySubmissionLimit(),
+                "managedIn", "GCES Office"
         ));
     }
 
@@ -113,14 +115,12 @@ public class AdminController {
         return ResponseEntity.ok(java.util.Map.of("reminderDays", adminService.getReminderOffsetDays()));
     }
 
+    /** Settings are changed only in GCES Office (Application settings), which audits every change. */
+    private static final String SETTINGS_MOVED = "Mess Reduction settings are managed in GCES Office, under Application settings.";
+
     @PutMapping("/settings/reminder-offset")
-    public ResponseEntity<java.util.Map<String, Object>> updateReminderOffset(@RequestBody java.util.Map<String, Integer> payload) {
-        Integer days = payload.get("reminderDays");
-        if (days == null || days < 1) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", "Days must be a positive integer"));
-        }
-        int updated = adminService.updateReminderOffsetDays(days);
-        return ResponseEntity.ok(java.util.Map.of("reminderDays", updated));
+    public ResponseEntity<java.util.Map<String, Object>> updateReminderOffset(@RequestBody(required = false) java.util.Map<String, Integer> payload) {
+        return ResponseEntity.status(org.springframework.http.HttpStatus.GONE).body(java.util.Map.of("message", SETTINGS_MOVED));
     }
 
     @GetMapping("/settings/holiday-deduction")
@@ -129,13 +129,8 @@ public class AdminController {
     }
 
     @PutMapping("/settings/holiday-deduction")
-    public ResponseEntity<java.util.Map<String, Object>> updateHolidayDeduction(@RequestBody java.util.Map<String, Integer> payload) {
-        Integer days = payload.get("deductionDays");
-        if (days == null || days < 0) {
-            return ResponseEntity.badRequest().body(java.util.Map.of("message", "Deduction days cannot be negative"));
-        }
-        int updated = adminService.updateHolidayDeductionDays(days);
-        return ResponseEntity.ok(java.util.Map.of("deductionDays", updated));
+    public ResponseEntity<java.util.Map<String, Object>> updateHolidayDeduction(@RequestBody(required = false) java.util.Map<String, Integer> payload) {
+        return ResponseEntity.status(org.springframework.http.HttpStatus.GONE).body(java.util.Map.of("message", SETTINGS_MOVED));
     }
 
     @GetMapping("/staff-credentials")

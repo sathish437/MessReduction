@@ -1333,13 +1333,14 @@ public class ReductionFormService {
 
         int totalCount = student.getDailySubmissionCount() != null ? student.getDailySubmissionCount() : 0;
         int granted = student.getExtraSubmissionGranted() != null ? student.getExtraSubmissionGranted() : 0;
-        int maxAllowed = 3 + granted;
+        int dailyLimit = getDailySubmissionLimit();
+        int maxAllowed = dailyLimit + granted;
 
         if (totalCount >= maxAllowed) {
             if (reset) {
                 studentDetailsRepo.save(student);
             }
-            throw new BadRequestException("You have reached the maximum limit of 3 mess reduction requests.\n\nIf you need another reduction request, please contact the Hostel Administration through the existing Admin Request process.");
+            throw new BadRequestException("You have reached the maximum limit of " + dailyLimit + " mess reduction requests.\n\nIf you need another reduction request, please contact the Hostel Administration through the existing Admin Request process.");
         }
 
         student.setDailySubmissionCount(totalCount + 1);
@@ -1420,6 +1421,22 @@ public class ReductionFormService {
             throw new DateNotValidException("Arrival Date must be greater than or equal to To Date");
         }
         calculateTotalLeaves(dto);
+    }
+
+    /** Requests a student may submit per day (DAILY_SUBMISSION_LIMIT, set in GCES Office; default 3). */
+    public int getDailySubmissionLimit() {
+        if (systemSettingsRepo == null) {
+            return 3;
+        }
+        return systemSettingsRepo.findById("DAILY_SUBMISSION_LIMIT")
+                .map(setting -> {
+                    try {
+                        return Math.max(1, Integer.parseInt(setting.getSettingValue()));
+                    } catch (Exception e) {
+                        return 3;
+                    }
+                })
+                .orElse(3);
     }
 
     private int getHolidayDeductionDays() {

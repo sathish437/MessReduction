@@ -16,6 +16,7 @@ const AdminExtraSubmissions = () => {
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState([]);
   const [activeDepts, setActiveDepts] = useState([]);
+  const [dailyLimit, setDailyLimit] = useState(null);
 
   const {
     bulkState,
@@ -26,6 +27,12 @@ const AdminExtraSubmissions = () => {
     completeFailure,
     closeProgress
   } = useBulkOperation();
+
+  useEffect(() => {
+    apiClient.get('/api/admin/settings')
+      .then((res) => setDailyLimit(res.data?.dailySubmissionLimit ?? null))
+      .catch(() => setDailyLimit(null));
+  }, []);
 
   useEffect(() => {
     getActiveDepartments().then(depts => {
@@ -422,7 +429,7 @@ const AdminExtraSubmissions = () => {
                       <span className="badge badge-neutral">{req.studentDetails?.department}</span>
                     </td>
                     <td className="whitespace-nowrap text-[12.5px] font-semibold text-[var(--theme-text-primary)]">
-                      {req.studentDetails?.dailySubmissionCount || 0} / 3
+                      {req.studentDetails?.dailySubmissionCount || 0}{dailyLimit ? ` / ${dailyLimit}` : ''}
                     </td>
                     <td className="whitespace-nowrap">
                       <span className="font-mono text-[11.5px] font-medium text-[var(--theme-text-secondary)]">{formatDate(req.createdAt)}</span>

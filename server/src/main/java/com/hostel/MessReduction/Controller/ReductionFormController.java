@@ -157,7 +157,8 @@ public class ReductionFormController {
             int granted = student.getExtraSubmissionGranted() != null ? student.getExtraSubmissionGranted() : 0;
             int used = student.getExtraSubmissionUsed() != null ? student.getExtraSubmissionUsed() : 0;
 
-            int totalAllowed = 3 + granted;
+            int dailyLimit = reductionFormService.getDailySubmissionLimit();
+            int totalAllowed = dailyLimit + granted;
             int extraRemaining = Math.max(0, totalAllowed - count);
             boolean limitReached = count >= totalAllowed;
 
@@ -166,7 +167,7 @@ public class ReductionFormController {
                 "extraRemaining", extraRemaining,
                 "extraSubmissionGranted", granted,
                 "extraSubmissionUsed", used,
-                "dailySubmissionLimit", 3,
+                "dailySubmissionLimit", dailyLimit,
                 "totalAllowed", totalAllowed,
                 "limitReached", limitReached
             ));

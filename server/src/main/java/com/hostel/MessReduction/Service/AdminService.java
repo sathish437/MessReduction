@@ -240,15 +240,18 @@ public class AdminService {
                 .orElse(3);
     }
 
-    public int updateReminderOffsetDays(int days) {
-        if (days < 1) {
-            throw new com.hostel.MessReduction.CustomException.BadRequestException("Reminder offset days must be at least 1");
-        }
-        com.hostel.MessReduction.Entity.SystemSettings setting = systemSettingsRepo.findById("REMINDER_BEFORE_ARRIVAL_DAYS")
-                .orElseGet(() -> new com.hostel.MessReduction.Entity.SystemSettings("REMINDER_BEFORE_ARRIVAL_DAYS", "3"));
-        setting.setSettingValue(String.valueOf(days));
-        systemSettingsRepo.save(setting);
-        return days;
+    /** Mess reduction requests a student may submit per day, set in GCES Office (default 3). */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public int getDailySubmissionLimit() {
+        return systemSettingsRepo.findById("DAILY_SUBMISSION_LIMIT")
+                .map(setting -> {
+                    try {
+                        return Math.max(1, Integer.parseInt(setting.getSettingValue()));
+                    } catch (Exception e) {
+                        return 3;
+                    }
+                })
+                .orElse(3);
     }
 
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
@@ -262,17 +265,6 @@ public class AdminService {
                     }
                 })
                 .orElse(3);
-    }
-
-    public int updateHolidayDeductionDays(int days) {
-        if (days < 0) {
-            throw new com.hostel.MessReduction.CustomException.BadRequestException("Holiday deduction days cannot be negative");
-        }
-        com.hostel.MessReduction.Entity.SystemSettings setting = systemSettingsRepo.findById("HOLIDAY_DEDUCTION_DAYS")
-                .orElseGet(() -> new com.hostel.MessReduction.Entity.SystemSettings("HOLIDAY_DEDUCTION_DAYS", "3"));
-        setting.setSettingValue(String.valueOf(days));
-        systemSettingsRepo.save(setting);
-        return days;
     }
 
     @org.springframework.transaction.annotation.Transactional(readOnly = true)

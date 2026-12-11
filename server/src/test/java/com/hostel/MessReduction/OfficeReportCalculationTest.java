@@ -31,10 +31,14 @@ public class OfficeReportCalculationTest {
         return form;
     }
 
+    // The approved number of days is the one stored on the form when it was submitted
+    // (inclusive days away minus N at that time). The report shows it unchanged, whatever
+    // the deduction setting is now, so a setting change never alters approved reductions.
+
     @Test
-    @DisplayName("Office Report with N=3: Arjun Kumar (15-Nov to 18-Nov) -> 1 holiday (Nov: 1)")
+    @DisplayName("Office Report: Arjun Kumar (15-Nov to 18-Nov, approved 1 with N=3) -> 1 holiday (Nov: 1)")
     void testArjunKumar_N3() {
-        ReductionForm form = createForm("Arjun Kumar", LocalDate.of(2026, 11, 15), LocalDate.of(2026, 11, 18), 3L);
+        ReductionForm form = createForm("Arjun Kumar", LocalDate.of(2026, 11, 15), LocalDate.of(2026, 11, 18), 1L);
         ReductionFormResDTO dto = ReductionFormMapper.mapToOfficeReportDTO(form, 3);
 
         assertNotNull(dto);
@@ -43,9 +47,9 @@ public class OfficeReportCalculationTest {
     }
 
     @Test
-    @DisplayName("Office Report with N=3: Deepika Singh (16-Nov to 19-Nov) -> 1 holiday (Nov: 1)")
+    @DisplayName("Office Report: Deepika Singh (16-Nov to 19-Nov, approved 1) -> 1 holiday (Nov: 1)")
     void testDeepikaSingh_N3() {
-        ReductionForm form = createForm("Deepika Singh", LocalDate.of(2026, 11, 16), LocalDate.of(2026, 11, 19), 3L);
+        ReductionForm form = createForm("Deepika Singh", LocalDate.of(2026, 11, 16), LocalDate.of(2026, 11, 19), 1L);
         ReductionFormResDTO dto = ReductionFormMapper.mapToOfficeReportDTO(form, 3);
 
         assertNotNull(dto);
@@ -54,9 +58,9 @@ public class OfficeReportCalculationTest {
     }
 
     @Test
-    @DisplayName("Office Report with N=3: Deepak Subramanian (17-Nov to 20-Nov) -> 1 holiday (Nov: 1)")
+    @DisplayName("Office Report: Deepak Subramanian (17-Nov to 20-Nov, approved 1) -> 1 holiday (Nov: 1)")
     void testDeepakSubramanian_N3() {
-        ReductionForm form = createForm("Deepak Subramanian", LocalDate.of(2026, 11, 17), LocalDate.of(2026, 11, 20), 3L);
+        ReductionForm form = createForm("Deepak Subramanian", LocalDate.of(2026, 11, 17), LocalDate.of(2026, 11, 20), 1L);
         ReductionFormResDTO dto = ReductionFormMapper.mapToOfficeReportDTO(form, 3);
 
         assertNotNull(dto);
@@ -65,43 +69,41 @@ public class OfficeReportCalculationTest {
     }
 
     @Test
-    @DisplayName("Office Report with N=3: Sathish (13-Nov to 13-Dec) -> 28 holidays (Nov: 15, Dec: 13), sum=28")
+    @DisplayName("Office Report: Sathish (13-Nov to 13-Dec, approved 28) -> 28 holidays (Nov: 15, Dec: 13)")
     void testSathish_N3() {
-        ReductionForm form = createForm("Sathish", LocalDate.of(2026, 11, 13), LocalDate.of(2026, 12, 13), 27L);
+        ReductionForm form = createForm("Sathish", LocalDate.of(2026, 11, 13), LocalDate.of(2026, 12, 13), 28L);
         ReductionFormResDTO dto = ReductionFormMapper.mapToOfficeReportDTO(form, 3);
 
         assertNotNull(dto);
-        // Inclusive days = 31, 31 - 3 = 28
         assertEquals(28L, dto.getTotalHolidays());
         assertEquals("Nov: 15, Dec: 13", dto.getMonthWiseHolidays());
     }
 
     @Test
-    @DisplayName("Dynamic Admin Setting: When N=2, Arjun=2 (Nov: 2), Sathish=29 (Nov: 16, Dec: 13)")
+    @DisplayName("Setting changed to N=2 after approval: approved days stay as stored (Arjun 1, Sathish 28)")
     void testDynamicSetting_N2() {
-        ReductionForm arjun = createForm("Arjun Kumar", LocalDate.of(2026, 11, 15), LocalDate.of(2026, 11, 18), 3L);
+        ReductionForm arjun = createForm("Arjun Kumar", LocalDate.of(2026, 11, 15), LocalDate.of(2026, 11, 18), 1L);
         ReductionFormResDTO arjunDto = ReductionFormMapper.mapToOfficeReportDTO(arjun, 2);
-        assertEquals(2L, arjunDto.getTotalHolidays());
-        assertEquals("Nov: 2", arjunDto.getMonthWiseHolidays());
+        assertEquals(1L, arjunDto.getTotalHolidays());
+        assertEquals("Nov: 1", arjunDto.getMonthWiseHolidays());
 
-        ReductionForm sathish = createForm("Sathish", LocalDate.of(2026, 11, 13), LocalDate.of(2026, 12, 13), 27L);
+        ReductionForm sathish = createForm("Sathish", LocalDate.of(2026, 11, 13), LocalDate.of(2026, 12, 13), 28L);
         ReductionFormResDTO sathishDto = ReductionFormMapper.mapToOfficeReportDTO(sathish, 2);
-        assertEquals(29L, sathishDto.getTotalHolidays());
-        assertEquals("Nov: 16, Dec: 13", sathishDto.getMonthWiseHolidays());
+        assertEquals(28L, sathishDto.getTotalHolidays());
+        assertEquals("Nov: 15, Dec: 13", sathishDto.getMonthWiseHolidays());
     }
 
     @Test
-    @DisplayName("Dynamic Admin Setting: When N=0, Arjun=4 (Nov: 4), Sathish=31 (Nov: 18, Dec: 13)")
+    @DisplayName("Form without a stored count (older data): computed with the current N (N=0: Arjun 4, Sathish 31)")
     void testDynamicSetting_N0() {
-        ReductionForm arjun = createForm("Arjun Kumar", LocalDate.of(2026, 11, 15), LocalDate.of(2026, 11, 18), 3L);
+        ReductionForm arjun = createForm("Arjun Kumar", LocalDate.of(2026, 11, 15), LocalDate.of(2026, 11, 18), null);
         ReductionFormResDTO arjunDto = ReductionFormMapper.mapToOfficeReportDTO(arjun, 0);
         assertEquals(4L, arjunDto.getTotalHolidays());
         assertEquals("Nov: 4", arjunDto.getMonthWiseHolidays());
 
-        ReductionForm sathish = createForm("Sathish", LocalDate.of(2026, 11, 13), LocalDate.of(2026, 12, 13), 27L);
+        ReductionForm sathish = createForm("Sathish", LocalDate.of(2026, 11, 13), LocalDate.of(2026, 12, 13), null);
         ReductionFormResDTO sathishDto = ReductionFormMapper.mapToOfficeReportDTO(sathish, 0);
         assertEquals(31L, sathishDto.getTotalHolidays());
         assertEquals("Nov: 18, Dec: 13", sathishDto.getMonthWiseHolidays());
     }
 }
-

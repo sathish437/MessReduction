@@ -23,6 +23,7 @@ import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -99,15 +100,14 @@ class AdminControllerTest {
     }
 
     @Test
-    @DisplayName("WF-HAPPY-16: PUT /api/admin/settings/reminder-offset updates reminder offset")
+    @DisplayName("WF-HAPPY-16: PUT /api/admin/settings/reminder-offset is retired (managed in GCES Office)")
     void testUpdateReminderOffset() throws Exception {
-        when(adminService.updateReminderOffsetDays(2)).thenReturn(2);
-
         mockMvc.perform(put("/api/admin/settings/reminder-offset")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reminderDays", 2))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reminderDays").value(2));
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("GCES Office")));
+        verifyNoInteractions(adminService);
     }
 
     @Test
@@ -115,18 +115,19 @@ class AdminControllerTest {
     void testGetSystemSettings() throws Exception {
         when(adminService.getReminderOffsetDays()).thenReturn(3);
         when(adminService.getHolidayDeductionDays()).thenReturn(3);
+        when(adminService.getDailySubmissionLimit()).thenReturn(4);
 
         mockMvc.perform(get("/api/admin/settings"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reminderDays").value(3))
-                .andExpect(jsonPath("$.deductionDays").value(3));
+                .andExpect(jsonPath("$.deductionDays").value(3))
+                .andExpect(jsonPath("$.dailySubmissionLimit").value(4));
     }
 
     @Test
-    @DisplayName("WF-HAPPY-19: GET and PUT /api/admin/settings/holiday-deduction")
+    @DisplayName("WF-HAPPY-19: GET holiday-deduction; PUT is retired (managed in GCES Office)")
     void testHolidayDeductionSettings() throws Exception {
         when(adminService.getHolidayDeductionDays()).thenReturn(3);
-        when(adminService.updateHolidayDeductionDays(5)).thenReturn(5);
 
         mockMvc.perform(get("/api/admin/settings/holiday-deduction"))
                 .andExpect(status().isOk())
@@ -135,7 +136,6 @@ class AdminControllerTest {
         mockMvc.perform(put("/api/admin/settings/holiday-deduction")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("deductionDays", 5))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.deductionDays").value(5));
+                .andExpect(status().isGone());
     }
 }

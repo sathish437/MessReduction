@@ -87,11 +87,16 @@ public class ReductionFormMapper {
         ReductionFormResDTO dto = mapToReductionFormResDTO(reductionForm);
 
         java.time.LocalDate leaveDate = reductionForm.getLeaveDate();
-        java.time.LocalDate arrivalDate = reductionForm.getArrivalDate() != null ? reductionForm.getArrivalDate() : reductionForm.getToDate();
+        // Same span the request was approved for (and the hostel mess bill uses): leave date to
+        // the last day away, falling back to the arrival date for older forms.
+        java.time.LocalDate arrivalDate = reductionForm.getToDate() != null ? reductionForm.getToDate() : reductionForm.getArrivalDate();
 
         if (leaveDate != null && arrivalDate != null && !leaveDate.isAfter(arrivalDate)) {
             long inclusiveDays = java.time.temporal.ChronoUnit.DAYS.between(leaveDate, arrivalDate) + 1;
-            long displayedHolidays = Math.max(0L, inclusiveDays - adminN);
+            // The approved number of days is the one stored on the form when it was submitted.
+            // A later change of the deduction setting must not change approved reductions.
+            Long stored = reductionForm.getTotalHolidays();
+            long displayedHolidays = stored != null ? Math.max(0L, Math.min(stored, inclusiveDays)) : Math.max(0L, inclusiveDays - adminN);
             dto.setTotalHolidays(displayedHolidays);
             dto.setMonthWiseHolidays(
                     com.hostel.MessReduction.utils.HolidayReportHelper.calculateMonthWiseHolidays(

@@ -1,7 +1,6 @@
 package com.hostel.MessReduction.Controller;
 
 import com.hostel.MessReduction.CustomException.UnauthorizedUserException;
-import com.hostel.MessReduction.Entity.StudentDetails;
 import com.hostel.MessReduction.Service.StudentSseService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,12 +36,11 @@ public class StudentSseController {
 
         // Verify that the requested studentId matches the authenticated student
         Object principal = authentication.getPrincipal();
-        if (principal instanceof StudentDetails studentDetails) {
-            if (!studentDetails.getStudentId().equals(studentId)) {
-                log.warn("Security check failed: studentId {} does not match authenticated studentId {}",
-                        studentId, studentDetails.getStudentId());
-                throw new UnauthorizedUserException("Access denied: You cannot subscribe to another student's updates");
-            }
+        // The student principal is CustomUserDetails; anything else may not subscribe.
+        if (!(principal instanceof com.hostel.MessReduction.security.CustomUserDetails userDetails)
+                || !studentId.equals(userDetails.getStudentId())) {
+            log.warn("Security check failed: SSE subscription for studentId {} refused", studentId);
+            throw new UnauthorizedUserException("Access denied: You cannot subscribe to another student's updates");
         }
 
         String lastEventId = lastEventIdHeader != null ? lastEventIdHeader : lastEventIdParam;

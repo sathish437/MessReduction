@@ -135,7 +135,7 @@ public class ReductionFormController {
             @PathVariable Long formId,
             Authentication authentication) {
         validateStudentAccess(studentId, authentication);
-        return ResponseEntity.ok(reductionFormService.getTrackingDetails(formId));
+        return ResponseEntity.ok(reductionFormService.getTrackingDetailsForStudent(formId, studentId));
     }
 
     @DeleteMapping("/StudentForm/{studentId}/{formId}")

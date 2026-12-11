@@ -1823,6 +1823,16 @@ public class ReductionFormService {
     }
 
     @Transactional(readOnly = true)
+    /** Tracking for the student who owns the form; another student's form is reported as not found. */
+    public RequestTrackingResDTO getTrackingDetailsForStudent(Long formId, Long studentId) {
+        ReductionForm form = reductionFormRepo.findById(formId)
+                .orElseThrow(() -> new ReductionFormNotFoundException("Form not found"));
+        if (form.getStudentDetails() == null || !studentId.equals(form.getStudentDetails().getStudentId())) {
+            throw new ReductionFormNotFoundException("Form not found");
+        }
+        return getTrackingDetails(formId);
+    }
+
     public RequestTrackingResDTO getTrackingDetails(Long formId) {
         ReductionForm form = reductionFormRepo.findById(formId)
                 .orElseThrow(() -> new ReductionFormNotFoundException("Form not found"));

@@ -1,13 +1,11 @@
 package com.hostel.MessReduction.Service;
 
-import com.hostel.MessReduction.DTO.ReqDTO.StudentRequestDTO;
 import com.hostel.MessReduction.DTO.ResDTO.PaginatedResponseDTO;
 import com.hostel.MessReduction.DTO.ResDTO.StudentResponseDTO;
 import com.hostel.MessReduction.Entity.Department;
 import com.hostel.MessReduction.Entity.Gender;
 import com.hostel.MessReduction.Entity.StudentDetails;
 import com.hostel.MessReduction.Repo.StudentDetailsRepo;
-import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -20,17 +18,12 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
-import org.apache.poi.ss.usermodel.*;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
-import org.springframework.web.multipart.MultipartFile;
 import com.hostel.MessReduction.DTO.ReqDTO.UpdateStaffCredentialReqDTO;
 import com.hostel.MessReduction.DTO.ResDTO.StaffCredentialResponseDTO;
 import com.hostel.MessReduction.Entity.AuditLog;
 import com.hostel.MessReduction.Entity.Role;
 import com.hostel.MessReduction.Entity.StaffUsers;
 import com.hostel.MessReduction.Repo.AuditLogRepo;
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -42,15 +35,9 @@ import java.util.Optional;
 public class AdminService {
 
     private final StudentDetailsRepo studentDetailsRepo;
-    private final com.hostel.MessReduction.Repo.ReductionFormRepo reductionFormRepo;
     private final com.hostel.MessReduction.Repo.StaffUsersRepo staffUsersRepo;
-    private final com.hostel.MessReduction.Repo.ReductionFormHistoryRepo reductionFormHistoryRepo;
-    private final com.hostel.MessReduction.Repo.ExtraSubmissionRequestRepo extraSubmissionRequestRepo;
-    private final com.hostel.MessReduction.Repo.ActivityLogRepository activityLogRepository;
     private final com.hostel.MessReduction.Repo.SystemSettingsRepo systemSettingsRepo;
     private final AuditLogRepo auditLogRepo;
-    private final DepartmentService departmentService;
-    private final EntityManager entityManager;
 
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public PaginatedResponseDTO<StudentResponseDTO> getStudents(
@@ -112,94 +99,6 @@ public class AdminService {
         StudentDetails student = studentDetailsRepo.findById(id)
                 .orElseThrow(() -> new com.hostel.MessReduction.CustomException.StudentNotFoundException("Student not found with ID: " + id));
         return mapToDTO(student);
-    }
-
-    public StudentResponseDTO createStudent(StudentRequestDTO dto) {
-        if (studentDetailsRepo.findByRegisterNo(dto.getRegisterNo()).isPresent()) {
-            throw new com.hostel.MessReduction.CustomException.BadRequestException("Register number already exists");
-        }
-        if (studentDetailsRepo.findByRollNo(dto.getRollNo()).isPresent()) {
-            throw new com.hostel.MessReduction.CustomException.BadRequestException("Roll number already exists");
-        }
-        if (studentDetailsRepo.existsByEmailId(dto.getEmailId())) {
-            throw new com.hostel.MessReduction.CustomException.BadRequestException("Email already exists");
-        }
-
-        StudentDetails student = new StudentDetails();
-        updateEntity(student, dto);
-        student = studentDetailsRepo.save(student);
-        return mapToDTO(student);
-    }
-
-    public StudentResponseDTO updateStudent(Long id, StudentRequestDTO dto) {
-        StudentDetails student = studentDetailsRepo.findById(id)
-                .orElseThrow(() -> new com.hostel.MessReduction.CustomException.StudentNotFoundException("Student not found with ID: " + id));
-
-        if (!student.getRegisterNo().equals(dto.getRegisterNo()) && studentDetailsRepo.findByRegisterNo(dto.getRegisterNo()).isPresent()) {
-            throw new com.hostel.MessReduction.CustomException.BadRequestException("Register number already exists");
-        }
-        if (!student.getRollNo().equals(dto.getRollNo()) && studentDetailsRepo.findByRollNo(dto.getRollNo()).isPresent()) {
-            throw new com.hostel.MessReduction.CustomException.BadRequestException("Roll number already exists");
-        }
-        if (!student.getEmailId().equals(dto.getEmailId()) && studentDetailsRepo.existsByEmailId(dto.getEmailId())) {
-            throw new com.hostel.MessReduction.CustomException.BadRequestException("Email already exists");
-        }
-
-        updateEntity(student, dto);
-        student = studentDetailsRepo.save(student);
-        return mapToDTO(student);
-    }
-
-    public void deleteStudent(Long id) {
-        if (id == null) return;
-        bulkDeleteStudents(List.of(id));
-    }
-
-    @org.springframework.transaction.annotation.Transactional
-    public void bulkDeleteStudents(List<Long> ids) {
-        if (ids == null || ids.isEmpty()) return;
-        List<Long> distinctIds = ids.stream().filter(java.util.Objects::nonNull).distinct().toList();
-        if (distinctIds.isEmpty()) return;
-
-        long start = System.nanoTime();
-
-        // 1. Delete all ReductionFormHistory entries referencing forms of these students
-        long historyStart = System.nanoTime();
-        int deletedHistories = reductionFormHistoryRepo.deleteHistoriesByStudentIdsIn(distinctIds);
-        long historyDurationMs = (System.nanoTime() - historyStart) / 1_000_000;
-
-        // 2. Delete all ReductionForm entries of these students
-        long formStart = System.nanoTime();
-        int deletedForms = reductionFormRepo.deleteFormsByStudentIdsIn(distinctIds);
-        long formDurationMs = (System.nanoTime() - formStart) / 1_000_000;
-
-        // 3. Delete all ExtraSubmissionRequest entries of these students
-        long extraStart = System.nanoTime();
-        int deletedExtras = extraSubmissionRequestRepo.deleteExtraSubmissionsByStudentIdsIn(distinctIds);
-        long extraDurationMs = (System.nanoTime() - extraStart) / 1_000_000;
-
-        // 4. Delete the StudentDetails entries
-        long studentStart = System.nanoTime();
-        int deletedStudents = studentDetailsRepo.deleteStudentsByIdsIn(distinctIds);
-        long studentDurationMs = (System.nanoTime() - studentStart) / 1_000_000;
-
-        long totalDurationMs = (System.nanoTime() - start) / 1_000_000;
-        log.info("Bulk Delete Students Performance [Total: {} ms]: deletedStudents={} ({} ms), deletedForms={} ({} ms), deletedHistories={} ({} ms), deletedExtraSubmissions={} ({} ms)",
-                totalDurationMs, deletedStudents, studentDurationMs, deletedForms, formDurationMs, deletedHistories, historyDurationMs, deletedExtras, extraDurationMs);
-    }
-
-    private void updateEntity(StudentDetails student, StudentRequestDTO dto) {
-        student.setName(dto.getName());
-        student.setRegisterNo(dto.getRegisterNo());
-        student.setRollNo(dto.getRollNo());
-        if (dto.getDepartment() != null && !dto.getDepartment().trim().isEmpty()) {
-            student.setDepartment(dto.getDepartment().trim());
-        }
-        student.setGender(dto.getGender());
-        student.setDob(dto.getDob());
-        student.setEmailId(dto.getEmailId());
-        student.setPhoneNo(dto.getPhoneNo());
-        student.setCurrentYear(dto.getCurrentYear());
     }
 
     private StudentResponseDTO mapToDTO(StudentDetails student) {
@@ -372,65 +271,4 @@ public class AdminService {
         );
     }
 
-    /**
-     * Truncates all data except default/config tables.
-     *
-     * Preserved (default data):
-     *   staff_users, department, system_settings, auto_accept_settings
-     *
-     * Truncated:
-     *   reduction_form_history, reduction_form, extra_submission_request,
-     *   student_details, activity_log, app_notification, audit_log,
-     *   queued_notifications, notification_reminder_logs, fcm_tokens,
-     *   push_subscriptions
-     */
-    @org.springframework.transaction.annotation.Transactional
-    public Map<String, Object> truncateTransactionalData() {
-        log.warn("TRUNCATE ALL DATA (except defaults) requested by: {}",
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication() != null
-                        ? org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getName()
-                        : "UNKNOWN");
-
-        String sql = "TRUNCATE TABLE "
-                + "mr_reduction_form_history, "
-                + "mr_reduction_form, "
-                + "mr_extra_submission_request, "
-                + "mr_student_details, "
-                + "mr_activity_log, "
-                + "mr_app_notification, "
-                + "mr_audit_log, "
-                + "mr_queued_notifications, "
-                + "mr_notification_reminder_logs, "
-                + "mr_fcm_tokens, "
-                + "mr_push_subscriptions "
-                + "RESTART IDENTITY CASCADE";
-
-        entityManager.createNativeQuery(sql).executeUpdate();
-
-        log.info("All data truncated successfully (defaults preserved).");
-
-        return Map.of(
-                "success", true,
-                "message", "All data has been truncated. Default data (staff, departments, settings) preserved.",
-                "tablesCleared", List.of(
-                        "mr_reduction_form_history",
-                        "mr_reduction_form",
-                        "mr_extra_submission_request",
-                        "mr_student_details",
-                        "mr_activity_log",
-                        "mr_app_notification",
-                        "mr_audit_log",
-                        "mr_queued_notifications",
-                        "mr_notification_reminder_logs",
-                        "mr_fcm_tokens",
-                        "mr_push_subscriptions"
-                ),
-                "tablesPreserved", List.of(
-                        "mr_staff_users",
-                        "mr_departments",
-                        "mr_system_settings",
-                        "mr_auto_accept_settings"
-                )
-        );
-    }
 }

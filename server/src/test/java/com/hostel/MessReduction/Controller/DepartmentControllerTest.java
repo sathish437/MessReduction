@@ -44,47 +44,17 @@ class DepartmentControllerTest {
     }
 
     @Test
-    @DisplayName("WF-HAPPY-15 Step 1: POST /api/departments creates department")
-    void testCreateDepartment() throws Exception {
-        DepartmentReqDTO req = new DepartmentReqDTO();
-        req.setDepartmentCode("CSE");
-        req.setDepartmentName("Computer Science and Engineering");
-        req.setShortName("CSE");
-        req.setDisplayOrder(1);
-
-        DepartmentResDTO res = DepartmentResDTO.builder()
-                .id(1L)
-                .departmentCode("CSE")
-                .departmentName("Computer Science and Engineering")
-                .isActive(true)
-                .build();
-
-        when(departmentService.createDepartment(any(DepartmentReqDTO.class))).thenReturn(res);
-
-        mockMvc.perform(post("/api/departments")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.departmentCode").value("CSE"))
-                .andExpect(jsonPath("$.isActive").value(true));
-    }
-
-    @Test
-    @DisplayName("WF-STATE-19: PATCH /api/departments/{id}/status toggles active status")
-    void testToggleDepartment() throws Exception {
-        DepartmentResDTO res = DepartmentResDTO.builder()
-                .id(1L)
-                .departmentCode("CSE")
-                .isActive(false)
-                .build();
-
-        when(departmentService.toggleDepartmentStatus(eq(1L), eq(false))).thenReturn(res);
-
-        mockMvc.perform(patch("/api/departments/1/status")
-                        .contentType(MediaType.APPLICATION_JSON)
+    @DisplayName("Departments are managed in GCES Office: POST, PUT and PATCH return 410 and change nothing")
+    void testDepartmentWritesRetired() throws Exception {
+        mockMvc.perform(post("/api/departments").contentType(MediaType.APPLICATION_JSON).content("{\"departmentCode\":\"CSE\"}"))
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("GCES Office")));
+        mockMvc.perform(put("/api/departments/1").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isGone());
+        mockMvc.perform(patch("/api/departments/1/status").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("isActive", false))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.isActive").value(false));
+                .andExpect(status().isGone());
+        org.mockito.Mockito.verifyNoInteractions(departmentService);
     }
 
     @Test

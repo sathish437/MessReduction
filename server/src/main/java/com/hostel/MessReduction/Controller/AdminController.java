@@ -1,6 +1,5 @@
 package com.hostel.MessReduction.Controller;
 
-import com.hostel.MessReduction.DTO.ReqDTO.StudentRequestDTO;
 import com.hostel.MessReduction.DTO.ResDTO.PaginatedResponseDTO;
 import com.hostel.MessReduction.DTO.ResDTO.StudentResponseDTO;
 import com.hostel.MessReduction.Entity.Gender;
@@ -40,26 +39,37 @@ public class AdminController {
         return ResponseEntity.ok(adminService.getStudentById(id));
     }
 
+    /*
+     * Students are added, changed and removed centrally (GCES Office / GCESHostel); Mess
+     * Reduction copies each student's details from there when they sign in. Deleting a
+     * student here also deleted their reduction requests, which mess bills are built from,
+     * so these writes are retired.
+     */
+    private static final String STUDENTS_MOVED =
+            "Students are managed in GCES Office. Mess Reduction takes each student's details from there and keeps their requests.";
+
     @PostMapping("/students")
-    public ResponseEntity<StudentResponseDTO> createStudent(@Valid @RequestBody StudentRequestDTO dto) {
-        return ResponseEntity.ok(adminService.createStudent(dto));
+    public ResponseEntity<java.util.Map<String, Object>> createStudent(@RequestBody(required = false) Object ignored) {
+        return gone(STUDENTS_MOVED);
     }
 
     @PutMapping("/students/{id}")
-    public ResponseEntity<StudentResponseDTO> updateStudent(@PathVariable Long id, @Valid @RequestBody StudentRequestDTO dto) {
-        return ResponseEntity.ok(adminService.updateStudent(id, dto));
+    public ResponseEntity<java.util.Map<String, Object>> updateStudent(@PathVariable Long id, @RequestBody(required = false) Object ignored) {
+        return gone(STUDENTS_MOVED);
     }
 
     @DeleteMapping("/students/{id}")
-    public ResponseEntity<Void> deleteStudent(@PathVariable Long id) {
-        adminService.deleteStudent(id);
-        return ResponseEntity.ok().build();
+    public ResponseEntity<java.util.Map<String, Object>> deleteStudent(@PathVariable Long id) {
+        return gone(STUDENTS_MOVED);
     }
 
     @PostMapping("/students/bulk-delete")
-    public ResponseEntity<Void> bulkDeleteStudents(@RequestBody List<Long> ids) {
-        adminService.bulkDeleteStudents(ids);
-        return ResponseEntity.ok().build();
+    public ResponseEntity<java.util.Map<String, Object>> bulkDeleteStudents(@RequestBody(required = false) Object ignored) {
+        return gone(STUDENTS_MOVED);
+    }
+
+    private static ResponseEntity<java.util.Map<String, Object>> gone(String message) {
+        return ResponseEntity.status(org.springframework.http.HttpStatus.GONE).body(java.util.Map.of("message", message));
     }
 
 
@@ -75,29 +85,22 @@ public class AdminController {
         return ResponseEntity.ok(extraSubmissionService.getAllPendingRequests());
     }
 
-    @PostMapping("/extra-submissions/{id}/approve")
-    public ResponseEntity<Void> approveExtraSubmission(@PathVariable Long id) {
-        // Mock admin username as MasterAdmin for now
-        extraSubmissionService.approveRequest(id, "MasterAdmin");
-        return ResponseEntity.ok().build();
+    /*
+     * Extra requests are decided in GCES Office (Mess Reduction requests) by the person
+     * holding the Mess Reduction administrator assignment, and each decision records
+     * that person. The list stays readable here.
+     */
+    private static final String EXTRA_DECISIONS_MOVED =
+            "Extra requests are approved or rejected in GCES Office, under Mess Reduction requests.";
+
+    @PostMapping({"/extra-submissions/{id}/approve", "/extra-submissions/{id}/reject"})
+    public ResponseEntity<java.util.Map<String, Object>> decideExtraSubmission(@PathVariable Long id) {
+        return gone(EXTRA_DECISIONS_MOVED);
     }
 
-    @PostMapping("/extra-submissions/{id}/reject")
-    public ResponseEntity<Void> rejectExtraSubmission(@PathVariable Long id) {
-        extraSubmissionService.rejectRequest(id, "MasterAdmin");
-        return ResponseEntity.ok().build();
-    }
-
-    @PostMapping("/extra-submissions/bulk-approve")
-    public ResponseEntity<Void> bulkApproveExtraSubmissions(@RequestBody List<Long> ids) {
-        extraSubmissionService.bulkApproveRequests(ids, "MasterAdmin");
-        return ResponseEntity.ok().build();
-    }
-
-    @PostMapping("/extra-submissions/bulk-reject")
-    public ResponseEntity<Void> bulkRejectExtraSubmissions(@RequestBody List<Long> ids) {
-        extraSubmissionService.bulkRejectRequests(ids, "MasterAdmin");
-        return ResponseEntity.ok().build();
+    @PostMapping({"/extra-submissions/bulk-approve", "/extra-submissions/bulk-reject"})
+    public ResponseEntity<java.util.Map<String, Object>> bulkDecideExtraSubmissions(@RequestBody(required = false) Object ignored) {
+        return gone(EXTRA_DECISIONS_MOVED);
     }
 
     @GetMapping("/settings")
@@ -145,8 +148,15 @@ public class AdminController {
         return ResponseEntity.ok(adminService.updateStaffCredential(id, dto));
     }
 
+    /*
+     * Retired. It emptied every request, history, notification and audit table in one
+     * statement (including the audit log that would have recorded it), with no
+     * confirmation and nothing kept. Those requests are the source of mess bills.
+     * Clearing data is a database operation done from a verified backup under the
+     * backup and recovery runbook, not an application button.
+     */
     @PostMapping("/truncate-transactional-data")
     public ResponseEntity<java.util.Map<String, Object>> truncateTransactionalData() {
-        return ResponseEntity.ok(adminService.truncateTransactionalData());
+        return gone("Clearing Mess Reduction data is not available in the application. It is done by the database administrator from a verified backup.");
     }
 }

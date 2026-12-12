@@ -2,31 +2,18 @@ import { X, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import React, { useEffect, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  MdSearch, MdCheckCircle, MdCancel, MdVisibility, MdPendingActions
+  MdSearch, MdVisibility, MdPendingActions
 } from 'react-icons/md';
 import apiClient from './api/apiClient';
 import { getActiveDepartments } from './api/departmentService';
 import Toast from './components/Toast';
-import ConfirmModal from './components/ConfirmModal';
-import BulkOperationProgress from './components/BulkOperationProgress';
-import useBulkOperation from './hooks/useBulkOperation';
 
 const AdminExtraSubmissions = () => {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedIds, setSelectedIds] = useState([]);
   const [activeDepts, setActiveDepts] = useState([]);
   const [dailyLimit, setDailyLimit] = useState(null);
 
-  const {
-    bulkState,
-    isBulkProcessing,
-    startBulkOperation,
-    completeSuccess,
-    completePartial,
-    completeFailure,
-    closeProgress
-  } = useBulkOperation();
 
   useEffect(() => {
     apiClient.get('/api/admin/settings')
@@ -61,15 +48,6 @@ const AdminExtraSubmissions = () => {
     setTimeout(() => setToast(null), 4000);
   };
 
-  // Confirmation Modal State
-  const [confirmState, setConfirmState] = useState({
-    isOpen: false,
-    title: "",
-    message: "",
-    confirmText: "Confirm",
-    confirmVariant: "primary",
-    onConfirm: () => {}
-  });
 
   const fetchRequests = useCallback(async () => {
     setLoading(true);
@@ -86,83 +64,6 @@ const AdminExtraSubmissions = () => {
   useEffect(() => {
     fetchRequests();
   }, [fetchRequests]);
-
-  const handleSelectAll = (e) => {
-    if (isBulkProcessing) return;
-    if (e.target.checked) {
-      setSelectedIds(filteredRequests.map(r => r.id));
-    } else {
-      setSelectedIds([]);
-    }
-  };
-
-  const handleSelectOne = (id) => {
-    if (isBulkProcessing) return;
-    if (selectedIds.includes(id)) {
-      setSelectedIds(selectedIds.filter(selectedId => selectedId !== id));
-    } else {
-      setSelectedIds([...selectedIds, id]);
-    }
-  };
-
-  const handleAction = (id, action) => {
-    const isApprove = action === 'approve';
-    setConfirmState({
-      isOpen: true,
-      title: isApprove ? "Approve Extra Submission" : "Reject Extra Submission",
-      message: `Are you sure you want to ${action} this extra submission request?`,
-      confirmText: isApprove ? "Approve" : "Reject",
-      confirmVariant: isApprove ? "primary" : "danger",
-      onConfirm: () => executeAction(id, action)
-    });
-  };
-
-  const executeAction = async (id, action) => {
-    setConfirmState(prev => ({ ...prev, isOpen: false }));
-    const isApprove = action === 'approve';
-    try {
-      await apiClient.post(`/api/admin/extra-submissions/${id}/${action}`);
-      showToast(`Request ${isApprove ? 'approved' : 'rejected'} successfully`, 'success');
-      fetchRequests();
-      if (showDetails) setShowDetails(false);
-    } catch (error) {
-      showToast(`Error ${isApprove ? 'approving' : 'rejecting'} request: ` + (error.response?.data?.message || 'Unknown error'), 'error');
-    }
-  };
-
-  const handleBulkAction = (action) => {
-    if (selectedIds.length === 0 || isBulkProcessing) return;
-    const isApprove = action === 'approve';
-    setConfirmState({
-      isOpen: true,
-      title: isApprove ? "Bulk Approve Extra Submissions" : "Bulk Reject Extra Submissions",
-      message: `Are you sure you want to bulk ${isApprove ? 'approve' : 'reject'} ${selectedIds.length} selected requests?`,
-      confirmText: isApprove ? "Bulk Approve" : "Bulk Reject",
-      confirmVariant: isApprove ? "primary" : "danger",
-      onConfirm: () => executeBulkAction(action)
-    });
-  };
-
-  const executeBulkAction = async (action) => {
-    if (selectedIds.length === 0 || isBulkProcessing) return;
-    setConfirmState(prev => ({ ...prev, isOpen: false }));
-    const isApprove = action === 'approve';
-    const opType = isApprove ? 'APPROVE' : 'REJECT';
-    const idsToProcess = [...selectedIds];
-    startBulkOperation(opType, idsToProcess.length, isApprove ? 'Approving Requests...' : 'Rejecting Requests...');
-
-    try {
-      await apiClient.post(`/api/admin/extra-submissions/bulk-${action}`, idsToProcess);
-      setSelectedIds([]);
-      completeSuccess(idsToProcess.length, idsToProcess.length);
-      showToast(`Bulk ${isApprove ? 'approval' : 'rejection'} completed successfully`, 'success');
-      fetchRequests();
-    } catch (error) {
-      const errorMsg = error.response?.data?.message || `Error bulk ${isApprove ? 'approving' : 'rejecting'}`;
-      completeFailure(errorMsg);
-      showToast(errorMsg, 'error');
-    }
-  };
 
   const handleSort = (column) => {
     if (sortBy === column) {
@@ -250,7 +151,7 @@ const AdminExtraSubmissions = () => {
               placeholder="Search name, register no or department"
               className="w-full flex-1 bg-transparent text-[13px] font-medium focus:outline-none"
               value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(0); setSelectedIds([]); }}
+              onChange={(e) => { setSearch(e.target.value); setPage(0); }}
             />
           </div>
 
@@ -258,60 +159,21 @@ const AdminExtraSubmissions = () => {
           <select
             id="extra-dept-filter"
             value={selectedDept}
-            onChange={(e) => { setSelectedDept(e.target.value); setPage(0); setSelectedIds([]); }}
+            onChange={(e) => { setSelectedDept(e.target.value); setPage(0); }}
             className="h-9 min-h-0 py-0 text-[12px] font-medium lg:w-60"
           >
             <option value="">All departments</option>
-            {activeDepts.length > 0 ? (
-              activeDepts.map(d => (
-                <option key={d.id} value={d.departmentCode}>{d.departmentCode}</option>
-              ))
-            ) : (
-              ["CSE", "ECE", "EEE", "MECH", "CIVIL", "MECHATRONICS"].map(code => (
-                <option key={code} value={code}>{code}</option>
-              ))
-            )}
+            {activeDepts.map(d => (
+              <option key={d.id} value={d.departmentCode}>{d.departmentCode}</option>
+            ))}
           </select>
         </div>
       </div>
 
-      {/* Bulk Actions Banner */}
-      <AnimatePresence>
-        {selectedIds.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.18 }}
-            className="flex flex-col items-stretch justify-between gap-3 rounded-[var(--radius-lg)] p-3.5 sm:flex-row sm:items-center"
-            style={{
-              background: 'var(--theme-card)',
-              border: '1px solid var(--color-accent)',
-              boxShadow: 'var(--shadow-raised)'
-            }}
-          >
-            <div className="flex items-center gap-2.5">
-              <span
-                className="flex h-7 min-w-7 items-center justify-center rounded-[6px] px-1.5 text-[11.5px] font-semibold text-white"
-                style={{ background: 'var(--theme-btn-primary)' }}
-              >
-                {selectedIds.length}
-              </span>
-              <span className="text-[12.5px] font-medium text-[var(--theme-text-primary)]">
-                {selectedIds.length === 1 ? 'request selected' : 'requests selected'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button onClick={() => handleBulkAction('approve')} className="btn btn-primary flex-1 sm:flex-none">
-                <MdCheckCircle size={15} /> Approve
-              </button>
-              <button onClick={() => handleBulkAction('reject')} className="btn btn-danger flex-1 sm:flex-none">
-                <MdCancel size={15} /> Reject
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <div className="panel p-3.5 text-[12.5px] text-[var(--theme-text-secondary)]" role="note">
+        Extra requests are approved or rejected in GCES Office, under Mess Reduction requests, by the
+        Mess Reduction administrator. Each decision there records who made it. This list is for reference.
+      </div>
 
       {/* Data Table Container */}
       <div className="panel overflow-hidden">
@@ -330,21 +192,6 @@ const AdminExtraSubmissions = () => {
           <table className="data-table min-w-[820px]">
             <thead>
               <tr>
-                <th className="w-12 text-center">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 cursor-pointer accent-[var(--theme-btn-primary)]"
-                    checked={currentRequests.length > 0 && selectedIds.length === currentRequests.length}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSelectedIds(currentRequests.map(r => r.id));
-                      } else {
-                        setSelectedIds([]);
-                      }
-                    }}
-                    aria-label="Select all requests on this page"
-                  />
-                </th>
                 {[
                   { key: 'registerNo', label: 'Reg no' },
                   { key: 'name', label: 'Student' },
@@ -371,14 +218,14 @@ const AdminExtraSubmissions = () => {
               {loading ? (
                 Array.from({ length: 6 }).map((_, i) => (
                   <tr key={i}>
-                    <td colSpan="8">
+                    <td colSpan="7">
                       <div className="skeleton my-1.5 h-9 w-full" />
                     </td>
                   </tr>
                 ))
               ) : currentRequests.length === 0 ? (
                 <tr>
-                  <td colSpan="8">
+                  <td colSpan="7">
                     <div className="empty-state">
                       <div className="empty-state-icon">
                         <MdPendingActions size={20} style={{ color: 'var(--color-accent)' }} />
@@ -393,21 +240,6 @@ const AdminExtraSubmissions = () => {
               ) : (
                 currentRequests.map((req) => (
                   <tr key={req.id}>
-                    <td className="text-center">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 cursor-pointer accent-[var(--theme-btn-primary)]"
-                        checked={selectedIds.includes(req.id)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedIds(prev => [...prev, req.id]);
-                          } else {
-                            setSelectedIds(prev => prev.filter(id => id !== req.id));
-                          }
-                        }}
-                        aria-label={`Select ${req.studentDetails?.name || 'request'}`}
-                      />
-                    </td>
                     <td className="whitespace-nowrap">
                       <span className="font-mono text-[11.5px] font-medium text-[var(--theme-text-secondary)]">{req.studentDetails?.registerNo}</span>
                     </td>
@@ -445,26 +277,6 @@ const AdminExtraSubmissions = () => {
                         >
                           <MdVisibility size={15} />
                         </button>
-                        {req.status === 'PENDING' && (
-                          <>
-                            <button
-                              onClick={() => handleAction(req.id, 'approve')}
-                              className="flex h-7 w-7 items-center justify-center rounded-[6px] border transition-colors"
-                              style={{ background: 'var(--color-success-soft)', borderColor: 'var(--color-success-border)', color: 'var(--color-success)' }}
-                              title="Approve"
-                            >
-                              <MdCheckCircle size={15} />
-                            </button>
-                            <button
-                              onClick={() => handleAction(req.id, 'reject')}
-                              className="flex h-7 w-7 items-center justify-center rounded-[6px] border transition-colors"
-                              style={{ background: 'var(--color-danger-soft)', borderColor: 'var(--color-danger-border)', color: 'var(--color-danger)' }}
-                              title="Reject"
-                            >
-                              <MdCancel size={15} />
-                            </button>
-                          </>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -622,16 +434,6 @@ const AdminExtraSubmissions = () => {
               className="flex items-center justify-end gap-2 px-6 py-3.5"
               style={{ borderTop: '1px solid var(--theme-border)', background: 'var(--theme-card-muted)' }}
             >
-              {selectedRequest.status === 'PENDING' && (
-                <>
-                  <button onClick={() => handleAction(selectedRequest.id, 'reject')} className="btn btn-danger">
-                    Reject
-                  </button>
-                  <button onClick={() => handleAction(selectedRequest.id, 'approve')} className="btn btn-primary">
-                    Approve
-                  </button>
-                </>
-              )}
               <button onClick={() => setShowDetails(false)} className="btn btn-secondary">
                 Close
               </button>
@@ -640,30 +442,6 @@ const AdminExtraSubmissions = () => {
         </div>
       )}
 
-      {/* Confirmation Modal */}
-      <ConfirmModal
-        isOpen={confirmState.isOpen}
-        title={confirmState.title}
-        message={confirmState.message}
-        confirmText={confirmState.confirmText}
-        confirmVariant={confirmState.confirmVariant}
-        onConfirm={confirmState.onConfirm}
-        onClose={() => setConfirmState(prev => ({ ...prev, isOpen: false }))}
-      />
-
-      {/* Bulk Operation Progress Modal */}
-      <BulkOperationProgress
-        isOpen={bulkState.isOpen}
-        status={bulkState.status}
-        operationType={bulkState.operationType}
-        title={bulkState.title}
-        total={bulkState.total}
-        processed={bulkState.processed}
-        successCount={bulkState.successCount}
-        failedCount={bulkState.failedCount}
-        error={bulkState.error}
-        onClose={closeProgress}
-      />
     </div>
   );
 };

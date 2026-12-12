@@ -11,7 +11,6 @@ import { logout } from './services/authService';
 import apiClient from './api/apiClient';
 import AdminStudents from './AdminStudents';
 import AdminExtraSubmissions from './AdminExtraSubmissions';
-import AdminDepartments from './AdminDepartments';
 import AdminStaffCredentials from './AdminStaffCredentials';
 import AdminSettings from './AdminSettings';
 import logo from './assets/1000088399.png';
@@ -69,7 +68,6 @@ const AdminLayout = () => {
 
   const menuItems = [
     { path: '/admin/students', icon: <MdPeople size={19} />, label: 'Students' },
-    { path: '/admin/departments', icon: <MdSchool size={19} />, label: 'Departments' },
     { path: '/admin/extra-submissions', icon: <MdPendingActions size={19} />, label: 'Extra Submissions' },
     { path: '/admin/staff-credentials', icon: <MdVpnKey size={19} />, label: 'Staff Positions' },
     { path: '/admin/settings', icon: <MdSettings size={19} />, label: 'Reminder Settings' }
@@ -82,7 +80,6 @@ const AdminLayout = () => {
   };
 
   const renderAdminContent = () => {
-    if (location.pathname.startsWith('/admin/departments')) return <AdminDepartments />;
     if (location.pathname.startsWith('/admin/extra-submissions')) return <AdminExtraSubmissions />;
     if (location.pathname.startsWith('/admin/staff-credentials')) return <AdminStaffCredentials />;
     if (location.pathname.startsWith('/admin/settings')) return <AdminSettings />;

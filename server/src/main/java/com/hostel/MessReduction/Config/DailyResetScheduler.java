@@ -18,16 +18,18 @@ public class DailyResetScheduler {
 
     private final ExtraSubmissionRequestRepo extraSubmissionRequestRepo;
 
-    @Scheduled(cron = "0 0 0 * * *") // Runs every day at 12:00 AM
+    // Midnight in the hostel's time zone, like the other schedulers.
+    @Scheduled(cron = "0 0 0 * * *", zone = "Asia/Kolkata")
     public void resetExtraPermissions() {
         log.info("Running Daily Reset Scheduler for Extra Permissions");
         List<ExtraSubmissionRequest> pendingRequests = extraSubmissionRequestRepo.findByStatus(RequestStatus.PENDING);
         for (ExtraSubmissionRequest req : pendingRequests) {
             // Expire pending requests that were not processed today
             if (req.getCreatedAt().toLocalDate().isBefore(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate())) {
+                // The student's reason is kept as written; the decision says why it closed.
                 req.setStatus(RequestStatus.REJECTED);
-                req.setApprovedBy("System");
-                req.setReason(req.getReason() + " [Expired at midnight]");
+                req.setApprovedBy("System (expired at midnight, not decided on the day it was asked)");
+                req.setApprovedAt(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDateTime());
                 extraSubmissionRequestRepo.save(req);
             }
         }

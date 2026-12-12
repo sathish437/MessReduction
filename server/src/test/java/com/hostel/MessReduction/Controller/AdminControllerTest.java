@@ -2,9 +2,6 @@ package com.hostel.MessReduction.Controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.hostel.MessReduction.DTO.ReqDTO.StudentRequestDTO;
-import com.hostel.MessReduction.DTO.ResDTO.StudentResponseDTO;
-import com.hostel.MessReduction.Entity.Gender;
 import com.hostel.MessReduction.Service.AdminService;
 import com.hostel.MessReduction.Service.ExtraSubmissionService;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,7 +15,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import java.time.LocalDate;
 import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -52,51 +48,39 @@ class AdminControllerTest {
     }
 
     @Test
-    @DisplayName("WF-HAPPY-13: POST /api/admin/students creates student")
-    void testCreateStudent() throws Exception {
-        StudentRequestDTO req = new StudentRequestDTO();
-        req.setName("Deepak");
-        req.setRegisterNo("730421104005");
-        req.setRollNo("21CS005");
-        req.setEmailId("deepak@gmail.com");
-        req.setPhoneNo("9876543215");
-        req.setGender(Gender.MALE);
-        req.setCurrentYear(2);
-        req.setDepartment("CSE");
-        req.setDob(LocalDate.of(2004, 3, 20));
-
-        StudentResponseDTO res = new StudentResponseDTO();
-        res.setStudentId(205L);
-        res.setName("Deepak");
-        res.setRegisterNo("730421104005");
-
-        when(adminService.createStudent(any(StudentRequestDTO.class))).thenReturn(res);
-
-        mockMvc.perform(post("/api/admin/students")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.studentId").value(205))
-                .andExpect(jsonPath("$.name").value("Deepak"));
+    @DisplayName("Students are managed in GCES Office: create, update, delete and bulk delete return 410")
+    void testStudentWritesRetired() throws Exception {
+        mockMvc.perform(post("/api/admin/students").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("GCES Office")));
+        mockMvc.perform(put("/api/admin/students/5").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isGone());
+        mockMvc.perform(delete("/api/admin/students/5")).andExpect(status().isGone());
+        mockMvc.perform(post("/api/admin/students/bulk-delete").contentType(MediaType.APPLICATION_JSON).content("[1,2]"))
+                .andExpect(status().isGone());
+        verifyNoInteractions(adminService);
     }
 
     @Test
-    @DisplayName("WF-HAPPY-10: POST /api/admin/extra-submissions/{id}/approve approves extra submission")
-    void testApproveExtraSubmission() throws Exception {
+    @DisplayName("Extra requests are decided in GCES Office: approve, reject and bulk decisions return 410")
+    void testExtraDecisionsRetired() throws Exception {
         mockMvc.perform(post("/api/admin/extra-submissions/10/approve"))
-                .andExpect(status().isOk());
-
-        verify(extraSubmissionService).approveRequest(10L, "MasterAdmin");
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("GCES Office")));
+        mockMvc.perform(post("/api/admin/extra-submissions/10/reject")).andExpect(status().isGone());
+        mockMvc.perform(post("/api/admin/extra-submissions/bulk-approve").contentType(MediaType.APPLICATION_JSON).content("[1]"))
+                .andExpect(status().isGone());
+        mockMvc.perform(post("/api/admin/extra-submissions/bulk-reject").contentType(MediaType.APPLICATION_JSON).content("[1]"))
+                .andExpect(status().isGone());
+        verifyNoInteractions(extraSubmissionService);
     }
 
     @Test
-    @DisplayName("WF-HAPPY-18: POST /api/admin/truncate-transactional-data truncates records")
-    void testTruncateTransactionalData() throws Exception {
-        when(adminService.truncateTransactionalData()).thenReturn(Map.of("message", "All transactional data truncated successfully"));
-
+    @DisplayName("Truncating all Mess Reduction data is retired and touches nothing")
+    void testTruncateRetired() throws Exception {
         mockMvc.perform(post("/api/admin/truncate-transactional-data"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.message").value("All transactional data truncated successfully"));
+                .andExpect(status().isGone());
+        verifyNoInteractions(adminService);
     }
 
     @Test

@@ -147,13 +147,6 @@ public class StaffUsersController {
         return ResponseEntity.ok(reductionFormService.officeYearWiseCount());
     }
 
-    @DeleteMapping("/staff/forms/delete-all")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<String> deleteAllForms(Authentication authentication) {
-        reductionFormService.deleteAllReductionForms();
-        return ResponseEntity.ok("All reduction forms deleted successfully");
-    }
-
     @PatchMapping("/staff/warden/bulk")
     public ResponseEntity<String> updateWardenBulk(
                                                    @RequestBody List<Long> formIds,

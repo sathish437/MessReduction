@@ -1369,10 +1369,6 @@ public class ReductionFormService {
     }
 
 
-    public void deleteAllReductionForms() {
-        reductionFormRepo.deleteAll();
-    }
-
     public void expireReductionForms() {
         autoDeactivateAllExpiredForms();
     }

@@ -127,9 +127,7 @@ export default function AutoAcceptSettingsCard() {
     const statusInfo = getStatusInfo();
     const isSaveDisabled = !fromDate || !toDate || new Date(fromDate) > new Date(toDate);
 
-    const deptOptions = activeDepts.length > 0
-        ? activeDepts.map(d => ({ value: d.departmentCode, label: d.departmentCode }))
-        : ["CSE", "ECE", "EEE", "MECH", "CIVIL", "MECHATRONICS"].map(code => ({ value: code, label: code }));
+    const deptOptions = activeDepts.map(d => ({ value: d.departmentCode, label: d.departmentCode }));
 
     const yearOptions = [
         { value: "1", label: "1st Year (1)" },

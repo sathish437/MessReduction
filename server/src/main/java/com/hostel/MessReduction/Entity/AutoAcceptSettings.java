@@ -47,6 +47,10 @@ public class AutoAcceptSettings {
     @Column(length = 500)
     private String reason;
 
+    /** Who last changed these settings: the position plus the signed-in person. */
+    @Column(length = 255)
+    private String updatedBy;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt = com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDateTime();
 }

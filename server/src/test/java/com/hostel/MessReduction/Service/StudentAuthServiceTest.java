@@ -108,7 +108,8 @@ public class StudentAuthServiceTest {
         when(hostelUserRepository.findByRollNumber(730421104001L)).thenReturn(Optional.of(hostelUser));
         when(passwordEncoder.matches("hostelPassword", "$2a$10$hashedPassword")).thenReturn(true);
         when(studentDetailsRepo.findByRegisterNo("730421104001")).thenReturn(Optional.of(student));
-        when(jwtUtil.generateToken("730421104001", 1L)).thenReturn("mock-jwt-token");
+        centralAccountReachable();
+        when(jwtUtil.generateToken("730421104001", 1L, "21CS001", CentralIdentityService.fingerprint("$2a$10$hashedPassword"))).thenReturn("mock-jwt-token");
 
         AuthResponseDTO result = studentAuthService.login(reqDto);
 
@@ -122,7 +123,7 @@ public class StudentAuthServiceTest {
 
         verify(hostelUserRepository, times(1)).findByRollNumber(730421104001L);
         verify(passwordEncoder, times(1)).matches("hostelPassword", "$2a$10$hashedPassword");
-        verify(jwtUtil, times(1)).generateToken("730421104001", 1L);
+        verify(jwtUtil, times(1)).generateToken("730421104001", 1L, "21CS001", CentralIdentityService.fingerprint("$2a$10$hashedPassword"));
     }
 
     @Test
@@ -138,7 +139,8 @@ public class StudentAuthServiceTest {
         savedStudent.setRegisterNo("730421104001");
         savedStudent.setRollNo("21CS001");
         when(studentDetailsRepo.save(any(StudentDetails.class))).thenReturn(savedStudent);
-        when(jwtUtil.generateToken("730421104001", 2L)).thenReturn("mock-jwt-token-new");
+        centralAccountReachable();
+        when(jwtUtil.generateToken("730421104001", 2L, "21CS001", CentralIdentityService.fingerprint("$2a$10$hashedPassword"))).thenReturn("mock-jwt-token-new");
 
         AuthResponseDTO result = studentAuthService.login(reqDto);
 
@@ -148,6 +150,43 @@ public class StudentAuthServiceTest {
         assertTrue(result.getOnboardingRequired());
 
         verify(studentDetailsRepo, times(1)).save(any(StudentDetails.class));
+    }
+
+    /** The central GCES Hostel account of the test student, readable and in good standing. */
+    private void centralAccountReachable() {
+        when(centralIdentityService.isAvailable()).thenReturn(true);
+        when(centralIdentityService.findById("21CS001")).thenReturn(Optional.of(new CentralIdentityService.CentralUser(
+                "21CS001", "Alice", 730421104001L, "alice@gces.edu.in", "$2a$10$hashedPassword", "STUDENT",
+                true, null, null, true, true, false, "CSE", 3, "FEMALE")));
+    }
+
+    @Test
+    void testLogin_RefusedWhileCentralAccountsUnreadable() {
+        when(hostelUserRepository.findByRollNumber(730421104001L)).thenReturn(Optional.of(hostelUser));
+        when(passwordEncoder.matches("hostelPassword", "$2a$10$hashedPassword")).thenReturn(true);
+        when(centralIdentityService.isAvailable()).thenReturn(false);
+
+        InvalidCredentialsException exception = assertThrows(
+                InvalidCredentialsException.class,
+                () -> studentAuthService.login(reqDto)
+        );
+
+        assertTrue(exception.getMessage().contains("cannot be checked right now"));
+        verifyNoInteractions(jwtUtil);
+        verify(studentDetailsRepo, never()).save(any(StudentDetails.class));
+    }
+
+    @Test
+    void testLogin_RefusedWhenCentralAccountDisabled() {
+        when(hostelUserRepository.findByRollNumber(730421104001L)).thenReturn(Optional.of(hostelUser));
+        when(passwordEncoder.matches("hostelPassword", "$2a$10$hashedPassword")).thenReturn(true);
+        when(centralIdentityService.isAvailable()).thenReturn(true);
+        when(centralIdentityService.findById("21CS001")).thenReturn(Optional.of(new CentralIdentityService.CentralUser(
+                "21CS001", "Alice", 730421104001L, "alice@gces.edu.in", "$2a$10$hashedPassword", "STUDENT",
+                false, null, null, true, true, false, "CSE", 3, "FEMALE")));
+
+        assertThrows(InvalidCredentialsException.class, () -> studentAuthService.login(reqDto));
+        verifyNoInteractions(jwtUtil);
     }
 
     @Test
@@ -183,7 +222,8 @@ public class StudentAuthServiceTest {
     void testLoginBySsoIdentifier_Success() {
         when(hostelUserRepository.findByRollNumber(730421104001L)).thenReturn(Optional.of(hostelUser));
         when(studentDetailsRepo.findByRegisterNo("730421104001")).thenReturn(Optional.of(student));
-        when(jwtUtil.generateToken("730421104001", 1L)).thenReturn("sso-jwt-token");
+        centralAccountReachable();
+        when(jwtUtil.generateToken("730421104001", 1L, "21CS001", CentralIdentityService.fingerprint("$2a$10$hashedPassword"))).thenReturn("sso-jwt-token");
 
         AuthResponseDTO result = studentAuthService.loginBySsoIdentifier("730421104001");
 

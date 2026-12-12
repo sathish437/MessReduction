@@ -1424,15 +1424,23 @@ public class ReductionFormService {
         if (systemSettingsRepo == null) {
             return 3;
         }
+        // The row is created at startup (StaffDataInitializer) and changed only from GCES Office,
+        // which validates the value. Reaching the fallback means the table was edited by hand.
         return systemSettingsRepo.findById("DAILY_SUBMISSION_LIMIT")
                 .map(setting -> {
                     try {
-                        return Math.max(1, Integer.parseInt(setting.getSettingValue()));
+                        return Math.max(1, Integer.parseInt(setting.getSettingValue().trim()));
                     } catch (Exception e) {
+                        log.error(
+                                "DAILY_SUBMISSION_LIMIT '{}' is not a number; using 3. Set it again in GCES Office.", setting.getSettingValue());
                         return 3;
                     }
                 })
-                .orElse(3);
+                .orElseGet(() -> {
+                    log.error(
+                            "DAILY_SUBMISSION_LIMIT is missing from mr_system_settings; using 3. Restart Mess Reduction to recreate it, or set it in GCES Office.");
+                    return 3;
+                });
     }
 
     private int getHolidayDeductionDays() {
@@ -1599,7 +1607,9 @@ public class ReductionFormService {
     public AutoAcceptSettings saveAutoAcceptSettings(String username, String role, AutoAcceptSettingsDTO dto) {
         AutoAcceptSettings settings = autoAcceptSettingsRepo.findByUsername(username)
                 .orElse(new AutoAcceptSettings());
-        
+        String before = settings.getId() == null ? "none" : describeAutoAccept(settings);
+        String actor = auditName(username);
+
         settings.setUsername(username);
         settings.setRole(role);
         settings.setEnabled(dto.isEnabled());
@@ -1608,8 +1618,37 @@ public class ReductionFormService {
         settings.setDepartment(dto.getDepartment());
         settings.setYear(dto.getYear());
         settings.setReason(dto.getReason());
-        
-        return autoAcceptSettingsRepo.save(settings);
+        settings.setUpdatedBy(actor);
+        AutoAcceptSettings saved = autoAcceptSettingsRepo.save(settings);
+
+        AuditLog auditLog = new AuditLog();
+        auditLog.setEventType("AUTO_ACCEPT_SETTINGS_CHANGE");
+        auditLog.setPerformedBy(actor);
+        auditLog.setPerformedByRole(role);
+        auditLog.setTimestamp(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));
+        auditLog.setMessage(clip(String.format("Auto accept for %s changed from [%s] to [%s].",
+                username, before, describeAutoAccept(saved)), 1000));
+        auditLogRepo.save(auditLog);
+        return saved;
+    }
+
+    private static String clip(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max);
+    }
+
+    private static String describeAutoAccept(AutoAcceptSettings s) {
+        return String.format("%s, %s to %s, department %s, year %s, reason: %s",
+                s.isEnabled() ? "on" : "off", s.getFromDate(), s.getToDate(),
+                s.getDepartment() == null || s.getDepartment().isBlank() ? "ALL" : s.getDepartment(),
+                s.getYear() == null || s.getYear().isBlank() ? "ALL" : s.getYear(),
+                s.getReason() == null || s.getReason().isBlank() ? "-" : s.getReason());
+    }
+
+    /** "SYSTEM (Auto Accept set by <person>)" so an automatic approval names who switched it on. */
+    private static String autoAcceptActor(AutoAcceptSettings s) {
+        return s.getUpdatedBy() == null || s.getUpdatedBy().isBlank()
+                ? "SYSTEM (Auto Accept)"
+                : clip("SYSTEM (Auto Accept set by " + s.getUpdatedBy() + ")", 255);
     }
 
     private boolean isWithinDateRange(AutoAcceptSettings settings) {
@@ -1707,7 +1746,7 @@ public class ReductionFormService {
         log.info("[AUTO_ACCEPT] DeputyWarden auto-accept triggered: user={}, formId={}, previousStatus={}", deputyWarden, form.getFormId(), previousStatus);
         
         try {
-            saveFormHistory(form, "AUTO_ACCEPT", previousStatus, FormStatus.PendingWarden, "SYSTEM (Auto Accept)", "Automatically approved because Auto Accept was enabled.");
+            saveFormHistory(form, "AUTO_ACCEPT", previousStatus, FormStatus.PendingWarden, autoAcceptActor(settings), "Automatically approved because Auto Accept was enabled.");
             log.info("[AUTO_ACCEPT] FormHistory saved for formId={}", form.getFormId());
         } catch (Exception e) {
             log.error("[AUTO_ACCEPT] FAILED to save FormHistory for formId={}: {}", form.getFormId(), e.getMessage(), e);
@@ -1721,7 +1760,7 @@ public class ReductionFormService {
         }
         
         try {
-            saveAuditLog(form.getFormId());
+            saveAuditLog(form.getFormId(), settings);
             log.info("[AUTO_ACCEPT] AuditLog saved for formId={}", form.getFormId());
         } catch (Exception e) {
             log.error("[AUTO_ACCEPT] FAILED to save AuditLog for formId={}: {}", form.getFormId(), e.getMessage(), e);
@@ -1768,7 +1807,7 @@ public class ReductionFormService {
         log.info("[AUTO_ACCEPT] Warden auto-accept triggered: user={}, formId={}, previousStatus={}", settings.getUsername(), form.getFormId(), previousStatus);
         
         try {
-            saveFormHistory(form, "AUTO_ACCEPT", previousStatus, FormStatus.PendingOffice, "SYSTEM (Auto Accept)", "Automatically approved because Auto Accept was enabled.");
+            saveFormHistory(form, "AUTO_ACCEPT", previousStatus, FormStatus.PendingOffice, autoAcceptActor(settings), "Automatically approved because Auto Accept was enabled.");
             log.info("[AUTO_ACCEPT] FormHistory saved for formId={}", form.getFormId());
         } catch (Exception e) {
             log.error("[AUTO_ACCEPT] FAILED to save FormHistory for formId={}: {}", form.getFormId(), e.getMessage(), e);
@@ -1782,7 +1821,7 @@ public class ReductionFormService {
         }
         
         try {
-            saveAuditLog(form.getFormId());
+            saveAuditLog(form.getFormId(), settings);
             log.info("[AUTO_ACCEPT] AuditLog saved for formId={}", form.getFormId());
         } catch (Exception e) {
             log.error("[AUTO_ACCEPT] FAILED to save AuditLog for formId={}: {}", form.getFormId(), e.getMessage(), e);
@@ -1793,10 +1832,10 @@ public class ReductionFormService {
         return true;
     }
 
-    private void saveAuditLog(Long formId) {
+    private void saveAuditLog(Long formId, AutoAcceptSettings settings) {
         AuditLog auditLog = new AuditLog();
         auditLog.setEventType("AUTO_ACCEPT");
-        auditLog.setPerformedBy("SYSTEM");
+        auditLog.setPerformedBy(autoAcceptActor(settings));
         auditLog.setPerformedByRole("SYSTEM");
         auditLog.setFormId(formId);
         auditLog.setTimestamp(LocalDateTime.now(ZoneId.of("Asia/Kolkata")));

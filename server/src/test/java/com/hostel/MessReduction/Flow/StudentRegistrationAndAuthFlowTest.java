@@ -155,7 +155,12 @@ public class StudentRegistrationAndAuthFlowTest {
         when(hostelUserRepository.findByRollNumber(730421104050L)).thenReturn(Optional.of(hostelUser));
         when(passwordEncoder.matches("hostelPass123", "$2a$10$hashedPassword")).thenReturn(true);
         when(studentDetailsRepo.findByRegisterNo("730421104050")).thenReturn(Optional.of(student));
-        when(jwtUtil.generateToken("730421104050", 101L)).thenReturn("valid-jwt-token");
+        when(centralIdentityService.isAvailable()).thenReturn(true);
+        when(centralIdentityService.findById("21CS050")).thenReturn(Optional.of(new CentralIdentityService.CentralUser(
+                "21CS050", "Karthik", 730421104050L, "karthik@gces.edu", "$2a$10$hashedPassword", "STUDENT",
+                true, null, null, true, true, false, "CSE", 3, "MALE")));
+        when(jwtUtil.generateToken("730421104050", 101L, "21CS050",
+                CentralIdentityService.fingerprint("$2a$10$hashedPassword"))).thenReturn("valid-jwt-token");
 
         AuthResponseDTO authRes = studentAuthService.login(loginReq);
         assertNotNull(authRes.getToken());

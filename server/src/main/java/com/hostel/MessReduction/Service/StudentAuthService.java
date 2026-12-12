@@ -202,11 +202,14 @@ public class StudentAuthService {
     /**
      * Central account checks shared by every student sign-in path: blocks disabled accounts and
      * accounts that have not finished first-time setup, and returns the password fingerprint
-     * embedded in the session. Returns null when the central tables are not reachable
-     * (separate-database deployments verified through the GCESHostel API).
+     * embedded in the session. Every session is tied to the central account, so sign-in is
+     * refused while the central tables cannot be read.
      */
     private String centralFingerprint(String userId) {
-        if (userId == null || !centralIdentityService.isAvailable()) return null;
+        if (!centralIdentityService.isAvailable()) {
+            throw new InvalidCredentialsException("Hostel accounts cannot be checked right now. Please try again in a few minutes.");
+        }
+        if (userId == null) throw new InvalidCredentialsException("Student account not found in hostel records.");
         CentralIdentityService.CentralUser user = centralIdentityService.findById(userId)
                 .orElseThrow(() -> new InvalidCredentialsException("Student account not found in hostel records."));
         String block = CentralIdentityService.accountBlockReason(user);
@@ -217,10 +220,7 @@ public class StudentAuthService {
     }
 
     private String issueToken(StudentDetails student, String userId) {
-        String fp = centralFingerprint(userId);
-        return fp != null
-                ? jwtUtil.generateToken(student.getRegisterNo(), student.getStudentId(), userId, fp)
-                : jwtUtil.generateToken(student.getRegisterNo(), student.getStudentId());
+        return jwtUtil.generateToken(student.getRegisterNo(), student.getStudentId(), userId, centralFingerprint(userId));
     }
 
     private AuthResponseDTO issueAuthResponseForVerifiedStudent(String identifier, HostelVerifyResDTO verifyRes, String userId) {

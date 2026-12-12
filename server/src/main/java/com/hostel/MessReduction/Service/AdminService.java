@@ -142,15 +142,23 @@ public class AdminService {
     /** Mess reduction requests a student may submit per day, set in GCES Office (default 3). */
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public int getDailySubmissionLimit() {
+        // The row is created at startup (StaffDataInitializer) and changed only from GCES Office,
+        // which validates the value. Reaching the fallback means the table was edited by hand.
         return systemSettingsRepo.findById("DAILY_SUBMISSION_LIMIT")
                 .map(setting -> {
                     try {
-                        return Math.max(1, Integer.parseInt(setting.getSettingValue()));
+                        return Math.max(1, Integer.parseInt(setting.getSettingValue().trim()));
                     } catch (Exception e) {
+                        log.error(
+                                "DAILY_SUBMISSION_LIMIT '{}' is not a number; using 3. Set it again in GCES Office.", setting.getSettingValue());
                         return 3;
                     }
                 })
-                .orElse(3);
+                .orElseGet(() -> {
+                    log.error(
+                            "DAILY_SUBMISSION_LIMIT is missing from mr_system_settings; using 3. Restart Mess Reduction to recreate it, or set it in GCES Office.");
+                    return 3;
+                });
     }
 
     @org.springframework.transaction.annotation.Transactional(readOnly = true)

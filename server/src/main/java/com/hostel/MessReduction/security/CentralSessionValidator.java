@@ -29,19 +29,6 @@ public class CentralSessionValidator {
     private record Entry(boolean valid, long at) {}
 
     private final Map<String, Entry> cache = new ConcurrentHashMap<>();
-    private volatile Entry available = null;
-
-    /** True when the central tables are reachable (so sessions can and must be checked). */
-    public boolean centralAvailable() {
-        Entry e = available;
-        long now = System.currentTimeMillis();
-        if (e == null || now - e.at() > CACHE_MILLIS) {
-            e = new Entry(centralIdentityService.isAvailable(), now);
-            available = e;
-        }
-        return e.valid();
-    }
-
     public boolean staffSessionValid(String actorId, String fp, StaffUsers position) {
         if (actorId == null || fp == null || position == null) return false;
         return cached("staff|" + actorId + "|" + fp + "|" + position.getUserId(), () -> {

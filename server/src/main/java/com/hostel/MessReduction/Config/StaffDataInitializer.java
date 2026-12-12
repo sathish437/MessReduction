@@ -36,6 +36,10 @@ public class StaffDataInitializer implements CommandLineRunner {
             systemSettingsRepo.save(new com.hostel.MessReduction.Entity.SystemSettings("HOLIDAY_DEDUCTION_DAYS", "3"));
             log.info("Initialized default HOLIDAY_DEDUCTION_DAYS = 3");
         }
+        if (systemSettingsRepo.findById("DAILY_SUBMISSION_LIMIT").isEmpty()) {
+            systemSettingsRepo.save(new com.hostel.MessReduction.Entity.SystemSettings("DAILY_SUBMISSION_LIMIT", "3"));
+            log.info("Initialized default DAILY_SUBMISSION_LIMIT = 3");
+        }
 
         // Ensure the MasterAdmin position exists if no ADMIN position is present
         List<StaffUsers> admins = staffUsersRepo.findByRole(Role.ADMIN);

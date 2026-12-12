@@ -48,6 +48,7 @@ import com.hostel.MessReduction.Repo.AutoAcceptSettingsRepo;
 import com.hostel.MessReduction.DTO.ReqDTO.AutoAcceptSettingsDTO;
 import com.hostel.MessReduction.Entity.AuditLog;
 import com.hostel.MessReduction.Repo.AuditLogRepo;
+import com.hostel.MessReduction.DTO.ReqDTO.OfficeVerificationReqDTO;
 import java.time.ZoneId;
 import lombok.extern.slf4j.Slf4j;
 
@@ -361,9 +362,13 @@ public class ReductionFormService {
             form.setAssignedDeputyWarden(resolveAssignedDeputyWarden(studentDetails.getGender(), form.getYear()));
         }
         form.setRejectReason(null);
+        form.clearOfficeVerification();
 
         reductionFormRepo.save(form);
         saveFormHistory(form, "Student Resubmitted", previousStatus, newStatus, "student", "Student resubmitted request after " + stageName + " rejection");
+        if (newStatus == FormStatus.PendingOffice) {
+            notifyReachedOffice(form);
+        }
         
         processAutoAcceptIfApplicable(form);
         
@@ -528,7 +533,7 @@ public class ReductionFormService {
         
         log.info("Warden manual approval completed");
         
-        notificationService.createNotification(form.getStudentDetails().getRegisterNo(), "Your request has been approved by Warden.", "APPROVED", form.getFormId());
+        notifyReachedOffice(form);
         if (form.getStudentDetails().getPhoneNo() != null) {
             // WhatsApp message will be sent by batch scheduler
         }
@@ -570,6 +575,9 @@ public class ReductionFormService {
         validateApproveAction(action, "Use the dedicated reject endpoint with a rejectReason to reject a form");
         ReductionForm form = getFormOrThrow(formId);
         validateCurrentStatus(form, FormStatus.PendingOffice, "Form is not in office stage");
+        if (!form.isOfficeVerified()) {
+            throw new BadRequestException("Record the in-person verification first: the student's visit, cleared mess bill dues and the payment receipt.");
+        }
         FormStatus previousStatus = form.getCurrentStatus();
         form.setCurrentStatus(FormStatus.Approved);
         reductionFormRepo.save(form);
@@ -759,7 +767,7 @@ public class ReductionFormService {
                 activityLogRequest.setStudentName(studentDetails.getName());
                 activityLogRequest.setDepartment(studentDetails.getDepartment());
                 notificationItems.add(new NotificationService.BatchNotificationItem(
-                    studentDetails.getRegisterNo(), "Your request has been approved by Warden.", "APPROVED", form.getFormId(), "STUDENT"
+                    studentDetails.getRegisterNo(), OFFICE_VISIT_MESSAGE, OFFICE_VISIT_TYPE, form.getFormId(), "STUDENT"
                 ));
             }
             activityLogRequest.setStaffRole(Role.Warden);
@@ -920,6 +928,16 @@ public class ReductionFormService {
         }
         if (forms.size() != distinctIds.size()) {
             throw new ReductionFormNotFoundException("Some form IDs were not found for the provided IDs");
+        }
+        // Nothing is approved while any selected request lacks the in-person verification,
+        // so the office never approves a part of its selection without noticing.
+        List<Long> unverified = forms.stream()
+                .filter(f -> f.isActive() && f.getCurrentStatus() == FormStatus.PendingOffice && !f.isOfficeVerified())
+                .map(ReductionForm::getFormId).sorted().toList();
+        if (!unverified.isEmpty()) {
+            throw new BadRequestException("Record the in-person verification before approving request"
+                    + (unverified.size() == 1 ? " #" : "s #")
+                    + unverified.stream().map(String::valueOf).collect(Collectors.joining(", #")) + ".");
         }
 
         List<Long> validFormIds = new ArrayList<>();
@@ -1577,6 +1595,55 @@ public class ReductionFormService {
         }
     }
 
+    static final String OFFICE_VISIT_TYPE = "OFFICE_VISIT";
+    static final String OFFICE_VISIT_MESSAGE = "Your mess reduction request is now with the hostel office. Visit the hostel office in person with your latest mess bill payment receipt to complete the final verification. The office gives its final approval only after this check.";
+
+    /** The request reached the hostel office: the student must now come in person with the receipt. */
+    private void notifyReachedOffice(ReductionForm form) {
+        if (form.getStudentDetails() == null) return;
+        notificationService.createNotification(form.getStudentDetails().getRegisterNo(), OFFICE_VISIT_MESSAGE, OFFICE_VISIT_TYPE, form.getFormId());
+    }
+
+    /**
+     * Records what the officer checked in person for a request waiting for the office:
+     * the visit, cleared mess bill dues and the payment receipt. Each save replaces the
+     * last one and is kept in the request history with the officer's name.
+     */
+    public ReductionFormResDTO recordOfficeVerification(Long formId, OfficeVerificationReqDTO req, String userName) {
+        validateOfficeUser(userName);
+        ReductionForm form = reductionFormRepo.findByIdForUpdate(formId)
+                .filter(ReductionForm::isActive)
+                .orElseThrow(() -> new ReductionFormNotFoundException("Form not found with id: " + formId));
+        validateCurrentStatus(form, FormStatus.PendingOffice, "Only a request waiting for the hostel office can be verified");
+        String receipt = req.getReceiptNumber() == null ? null : req.getReceiptNumber().trim();
+        String note = req.getNote() == null ? null : req.getNote().trim();
+        if (receipt != null && receipt.length() > 60) throw new BadRequestException("The receipt number is too long (60 characters at most).");
+        if (note != null && note.length() > 500) throw new BadRequestException("The note is too long (500 characters at most).");
+        if (req.isReceiptVerified() && (receipt == null || receipt.isEmpty())) {
+            throw new BadRequestException("Enter the number of the receipt you checked.");
+        }
+        form.setOfficeVisitConfirmed(req.isVisitedInPerson());
+        form.setDuesCleared(req.isDuesCleared());
+        form.setReceiptVerified(req.isReceiptVerified());
+        form.setReceiptNumber(receipt == null || receipt.isEmpty() ? null : receipt);
+        form.setVerificationNote(note == null || note.isEmpty() ? null : note);
+        form.setVerifiedBy(auditName(userName));
+        form.setVerifiedAt(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDateTime());
+        reductionFormRepo.save(form);
+        String summary = String.format("Visited in person: %s. Dues cleared: %s. Receipt checked: %s%s.%s",
+                yesNo(form.isOfficeVisitConfirmed()), yesNo(form.isDuesCleared()), yesNo(form.isReceiptVerified()),
+                form.getReceiptNumber() != null ? " (" + form.getReceiptNumber() + ")" : "",
+                form.getVerificationNote() != null ? " Note: " + form.getVerificationNote() : "");
+        saveFormHistory(form, "Office verification recorded", FormStatus.PendingOffice, FormStatus.PendingOffice, userName,
+                summary.length() > 1000 ? summary.substring(0, 1000) : summary);
+        notifyStudentTrackingUpdate(form, form.isOfficeVerified() ? "Verified at the hostel office" : "Office verification updated");
+        return ReductionFormMapper.mapToReductionFormResDTO(form);
+    }
+
+    private static String yesNo(boolean b) {
+        return b ? "yes" : "no";
+    }
+
     private void validateOfficeUser(String userName) {
         if (userName == null) {
             throw new UnauthorizedUserException("Unauthorized user");
@@ -1827,8 +1894,8 @@ public class ReductionFormService {
             log.error("[AUTO_ACCEPT] FAILED to save AuditLog for formId={}: {}", form.getFormId(), e.getMessage(), e);
         }
         
-        // WhatsApp notification will be sent by batch scheduler
-        
+        notifyReachedOffice(form);
+
         return true;
     }
 

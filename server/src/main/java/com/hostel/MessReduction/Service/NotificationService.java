@@ -37,6 +37,7 @@ public class NotificationService {
     private final FirebaseNotificationService firebaseNotificationService;
     private final Executor pushNotificationExecutor;
     private final com.hostel.MessReduction.Repo.ReductionFormRepo reductionFormRepo;
+    private final HostelInboxNotifier hostelInboxNotifier;
     private final ConcurrentHashMap<String, Long> notificationLocks = new ConcurrentHashMap<>();
 
     public NotificationService(AppNotificationRepository notificationRepo,
@@ -45,7 +46,8 @@ public class NotificationService {
                                BatchNotificationService batchNotificationService,
                                FirebaseNotificationService firebaseNotificationService,
                                @org.springframework.beans.factory.annotation.Qualifier("pushNotificationExecutor") Executor pushNotificationExecutor,
-                               com.hostel.MessReduction.Repo.ReductionFormRepo reductionFormRepo) {
+                               com.hostel.MessReduction.Repo.ReductionFormRepo reductionFormRepo,
+                               HostelInboxNotifier hostelInboxNotifier) {
         this.notificationRepo = notificationRepo;
         this.staffUsersRepo = staffUsersRepo;
         this.pushNotificationService = pushNotificationService;
@@ -53,6 +55,7 @@ public class NotificationService {
         this.firebaseNotificationService = firebaseNotificationService;
         this.pushNotificationExecutor = pushNotificationExecutor;
         this.reductionFormRepo = reductionFormRepo;
+        this.hostelInboxNotifier = hostelInboxNotifier;
     }
 
     @jakarta.annotation.PostConstruct
@@ -98,6 +101,10 @@ public class NotificationService {
             String body = getPushBody(recipientUsername, type, message, relatedFormId);
             String redirectUrl = getPushRedirectUrl(recipientUsername, type, relatedFormId);
             triggerPushNotificationSafely(recipientUsername, title, body, redirectUrl, type, relatedFormId);
+            if (notification.getRecipientRole() == null) {
+                // Not a staff account: a student, who now uses Mess Reduction in the GCES Hostel app.
+                hostelInboxNotifier.sendToStudent(recipientUsername, type, title, message, relatedFormId);
+            }
         } catch (Exception e) {
             logger.error("Failed to create notification for user: {} | Exception: {}", recipientUsername, e.getMessage(), e);
         }
@@ -148,6 +155,9 @@ public class NotificationService {
             String title = getPushTitle(recipientUsername, type, message);
             String body = getPushBody(recipientUsername, type, message, relatedFormId);
             String redirectUrl = getPushRedirectUrl(recipientUsername, type, relatedFormId);
+            if ("STUDENT".equals(notification.getRecipientRole())) {
+                hostelInboxNotifier.sendToStudent(recipientUsername, type, title, message, relatedFormId);
+            }
             pushTasks.add(() -> {
                 try {
                     batchNotificationService.enqueueOrSendPushNotification(recipientUsername, title, body, redirectUrl, type, relatedFormId);
@@ -267,6 +277,9 @@ public class NotificationService {
     private String getPushTitle(String recipientUsername, String type, String message) {
         if ("REMINDER".equals(type) || "BATCH_REMINDER".equals(type) || (message != null && message.toLowerCase().contains("reminder"))) {
             return "Mess Reduction Reminder";
+        }
+        if ("OFFICE_VISIT".equals(type)) {
+            return "Visit the hostel office";
         }
         if (message != null && message.toLowerCase().contains("resubmitted")) {
             return "Mess Reduction Request Resubmitted";

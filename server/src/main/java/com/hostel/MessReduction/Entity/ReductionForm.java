@@ -141,4 +141,47 @@ public class ReductionForm {
 
     private boolean isActive = true;
 
+    // In-person verification by the hostel office before its final approval.
+    // Recorded by the officer; never inferred from billing. Cleared when the
+    // student resubmits a request the office rejected.
+
+    /** The student came to the hostel office in person. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean officeVisitConfirmed = false;
+
+    /** The officer checked that earlier mess bill dues are cleared. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean duesCleared = false;
+
+    /** The officer saw the latest mess bill payment receipt. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean receiptVerified = false;
+
+    @Column(length = 60)
+    private String receiptNumber;
+
+    @Column(length = 500)
+    private String verificationNote;
+
+    /** "position (Name, staffId)" of the officer who recorded the verification. */
+    @Column(length = 255)
+    private String verifiedBy;
+
+    @Column
+    private LocalDateTime verifiedAt;
+
+    public boolean isOfficeVerified() {
+        return officeVisitConfirmed && duesCleared && receiptVerified;
+    }
+
+    public void clearOfficeVerification() {
+        officeVisitConfirmed = false;
+        duesCleared = false;
+        receiptVerified = false;
+        receiptNumber = null;
+        verificationNote = null;
+        verifiedBy = null;
+        verifiedAt = null;
+    }
+
 }

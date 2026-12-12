@@ -106,6 +106,26 @@ public class AuthController {
         return ResponseEntity.ok(hostelSsoService.exchangeStaffCode(request.getCode(), request.getRole(), request.getPosition()));
     }
 
+    /**
+     * Server to server: the GCESHostel server asks for a student session for the student
+     * signed in to the GCES Hostel app. Signed like the staff handoff; see HostelSsoService.
+     */
+    @PostMapping("/hostel-app-session")
+    @Operation(summary = "Issue a student session for the GCES Hostel app (signed by the GCESHostel server)")
+    public ResponseEntity<?> hostelAppSession(@RequestBody java.util.Map<String, String> body) {
+        try {
+            return ResponseEntity.ok(hostelSsoService.issueStudentAppSession(
+                    body.get("ts"), body.get("nonce"), body.get("uid"), body.get("sig")));
+        } catch (HostelSsoService.SsoException ex) {
+            java.util.Map<String, Object> err = new java.util.LinkedHashMap<>();
+            err.put("success", false);
+            err.put("code", ex.getErrorCode());
+            err.put("message", ex.getMessage());
+            err.put("statusCode", 401);
+            return ResponseEntity.status(401).body(err);
+        }
+    }
+
     @PostMapping("/sso-exchange")
     @Operation(summary = "Exchange a one-time SSO code for a student JWT session")
     public ResponseEntity<AuthResponseDTO> ssoExchange(@Valid @RequestBody SsoExchangeReqDTO request) {

@@ -196,6 +196,59 @@ public class HostelSsoService {
         return code;
     }
 
+    /** Audience of a student session requested by the GCESHostel server for the GCES Hostel app. */
+    static final String AUDIENCE_STUDENT_APP = "MESS_REDUCTION_STUDENT_APP";
+
+    /**
+     * Issues a student session for the GCES Hostel app, requested server to server by the
+     * GCESHostel server for the student signed in there (v2 signature, audience
+     * MESS_REDUCTION_STUDENT_APP, uid = GCESHostel users.id). The usual student checks apply:
+     * a student account, enabled and set up; every later request is checked again against
+     * the central account.
+     */
+    public AuthResponseDTO issueStudentAppSession(String ts, String nonce, String uid, String sig) {
+        if (!isConfigured()) {
+            throw new SsoException("sso_not_configured", "Student SSO is not configured.");
+        }
+        if (isBlank(ts) || isBlank(nonce) || isBlank(uid) || isBlank(sig)) {
+            throw new SsoException("sso_invalid_request", "Missing required SSO parameters.");
+        }
+        String trimmedTs = ts.trim();
+        String trimmedNonce = nonce.trim();
+        String trimmedUid = uid.trim();
+        long tsEpoch;
+        try {
+            tsEpoch = Long.parseLong(trimmedTs);
+        } catch (NumberFormatException e) {
+            throw new SsoException("sso_invalid_request", "Invalid SSO timestamp.");
+        }
+        Instant now = Instant.now();
+        if (Math.abs(now.getEpochSecond() - tsEpoch) > timestampWindowSeconds) {
+            throw new SsoException("sso_expired", "SSO request has expired.");
+        }
+        String expected = computeAppSignature(ssoSecret, AUDIENCE_STUDENT_APP, trimmedTs, trimmedNonce, trimmedUid);
+        if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                sig.trim().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8))) {
+            logger.warn("Student app session rejected: signature mismatch for uid '{}'.", trimmedUid);
+            throw new SsoException("sso_invalid_signature", "Invalid SSO signature.");
+        }
+        if (usedNonces.size() > 1000) {
+            cleanupExpiredEntries();
+        }
+        if (usedNonces.putIfAbsent("app:" + trimmedNonce, now.plusSeconds(timestampWindowSeconds * 2)) != null) {
+            throw new SsoException("sso_replay", "SSO request has already been used.");
+        }
+        try {
+            return studentAuthService.loginBySsoIdentifier(trimmedUid);
+        } catch (InvalidCredentialsException e) {
+            String msg = e.getMessage() != null ? e.getMessage().toLowerCase(Locale.ROOT) : "";
+            String errorCode = msg.contains("disabled") ? "sso_account_disabled"
+                    : msg.contains("first-time setup") ? "sso_setup_required"
+                    : msg.contains("only student") ? "sso_not_student" : "sso_user_not_found";
+            throw new SsoException(errorCode, e.getMessage());
+        }
+    }
+
     /**
      * Exchanges a staff SSO code for a staff session. When the person must choose a position
      * (409 CHOOSE_POSITION) the code stays valid until it expires so the choice can be sent.

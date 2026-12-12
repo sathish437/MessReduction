@@ -25,9 +25,12 @@ import java.util.List;
 @RequestMapping("/api/hostelStaff")
 public class StaffUsersController {
     private final ReductionFormService reductionFormService;
+    private final com.hostel.MessReduction.Service.LatestMessBillService latestMessBillService;
 
-    public StaffUsersController(ReductionFormService reductionFormService) {
+    public StaffUsersController(ReductionFormService reductionFormService,
+                                com.hostel.MessReduction.Service.LatestMessBillService latestMessBillService) {
         this.reductionFormService = reductionFormService;
+        this.latestMessBillService = latestMessBillService;
     }
 
     @GetMapping("/staff/warden")
@@ -88,6 +91,21 @@ public class StaffUsersController {
         String userName = authentication.getName();
         reductionFormService.updateOfficePendingStatus(formId, action, userName);
         return ResponseEntity.ok("Office status updated successfully");
+    }
+
+    /** The hostel office records the student's in-person verification (visit, dues, receipt). */
+    @PutMapping("/staff/office/{formId}/verification")
+    public ResponseEntity<com.hostel.MessReduction.DTO.ResDTO.ReductionFormResDTO> recordOfficeVerification(
+            @PathVariable Long formId,
+            @RequestBody com.hostel.MessReduction.DTO.ReqDTO.OfficeVerificationReqDTO request,
+            Authentication authentication) {
+        return ResponseEntity.ok(reductionFormService.recordOfficeVerification(formId, request, authentication.getName()));
+    }
+
+    /** The student's latest finalized mess bill, to compare with the receipt. Payment itself is not recorded anywhere. */
+    @GetMapping("/staff/office/{formId}/latest-bill")
+    public ResponseEntity<java.util.Map<String, Object>> latestBill(@PathVariable Long formId, Authentication authentication) {
+        return ResponseEntity.ok(latestMessBillService.forForm(formId, authentication.getName()));
     }
 
     @PatchMapping("/staff/warden/{formId}/reject")

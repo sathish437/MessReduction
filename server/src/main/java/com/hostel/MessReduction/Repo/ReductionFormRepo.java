@@ -4,7 +4,9 @@ import com.hostel.MessReduction.Entity.FormStatus;
 import com.hostel.MessReduction.Entity.Gender;
 import com.hostel.MessReduction.Entity.ReductionForm;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
@@ -14,6 +16,11 @@ import java.util.Optional;
 
 @Repository
 public interface ReductionFormRepo extends JpaRepository<ReductionForm,Long>, JpaSpecificationExecutor<ReductionForm> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM ReductionForm f WHERE f.formId = :id")
+    Optional<ReductionForm> findByIdForUpdate(@Param("id") Long id);
+
     boolean existsByStudentDetailsStudentIdAndCurrentStatusIn(Long id, List<FormStatus> statuses);
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"studentDetails"})
     List<ReductionForm> findByCurrentStatus(FormStatus status);

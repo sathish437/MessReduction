@@ -195,10 +195,20 @@ export default function useReviewQueue(role, { serverGender = "ALL", serverYear 
     }
   };
 
+  /** Replaces one request with the server's copy (for example after the office records a verification). */
+  const updateRequest = useCallback(
+    (dto) => {
+      if (!dto || dto.formId == null) return;
+      setRequests((prev) => prev.map((r) => (r.id === dto.formId ? normalise({ ...r, ...dto }, r.currentStatus) : r)));
+    },
+    []
+  );
+
   return {
     username,
     scope,
     requests,
+    updateRequest,
     counts,
     yearCounts,
     loading,

@@ -77,6 +77,14 @@ public class ReductionFormMapper {
         reductionFormResDTO.setRejectedAt(reductionForm.getRejectedAt());
         reductionFormResDTO.setResumeStage(reductionForm.getResumeStage() != null ? reductionForm.getResumeStage().name() : null);
         reductionFormResDTO.setActive(reductionForm.isActive());
+        reductionFormResDTO.setOfficeVisitConfirmed(reductionForm.isOfficeVisitConfirmed());
+        reductionFormResDTO.setDuesCleared(reductionForm.isDuesCleared());
+        reductionFormResDTO.setReceiptVerified(reductionForm.isReceiptVerified());
+        reductionFormResDTO.setOfficeVerified(reductionForm.isOfficeVerified());
+        reductionFormResDTO.setReceiptNumber(reductionForm.getReceiptNumber());
+        reductionFormResDTO.setVerificationNote(reductionForm.getVerificationNote());
+        reductionFormResDTO.setVerifiedBy(reductionForm.getVerifiedBy());
+        reductionFormResDTO.setVerifiedAt(reductionForm.getVerifiedAt());
         return reductionFormResDTO;
     }
 

@@ -60,7 +60,11 @@ function CurrentRequest({ form, tracking, onTrack, onEdit, onNew, onDelete, busy
     ? "Your mess reduction is approved"
     : rejected
       ? `Rejected by the ${rejectedBy.toLowerCase()}`
-      : `With the ${meta.short.toLowerCase()} for review`;
+      : status === "PendingOffice"
+        ? form.officeVerified
+          ? "Verified at the hostel office"
+          : "Visit the hostel office"
+        : `With the ${meta.short.toLowerCase()} for review`;
   const Icon = approved ? CheckCircle2 : rejected ? XCircle : Clock3;
   const tone = approved ? "success" : rejected ? "danger" : "warning";
 
@@ -100,10 +104,19 @@ function CurrentRequest({ form, tracking, onTrack, onEdit, onNew, onDelete, busy
           </Notice>
         </div>
       )}
+      {status === "PendingOffice" && (
+        <div className="px-5 pb-1 sm:px-6">
+          <Notice tone={form.officeVerified ? "info" : "warning"} icon={Info}>
+            {form.officeVerified
+              ? "The hostel office has checked your visit and receipt. Your request is waiting for its final approval."
+              : "Visit the hostel office in person with your latest mess bill payment receipt. The office gives its final approval only after checking it."}
+          </Notice>
+        </div>
+      )}
       {approved && (
         <div className="px-5 pb-1 sm:px-6">
           <Notice tone="info" icon={Info}>
-            Visit the hostel office to complete the final verification and collect your mess reduction confirmation.
+            Your mess reduction is confirmed by the hostel office.
             {nextEligible ? ` You can submit your next request from ${formatDate(nextEligible)}.` : ""}
           </Notice>
         </div>

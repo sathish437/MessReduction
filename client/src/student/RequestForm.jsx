@@ -136,7 +136,7 @@ export default function RequestForm({ initial, hostel, editing, submitting, serv
                   {r}
                 </option>
               ))}
-              <option value={OTHER}>Other</option>
+              <option value={OTHER}>{OTHER}</option>
             </select>
           )}
         </Field>

@@ -186,7 +186,7 @@ public class DateValidationBoundaryTest {
 
         var response = reductionFormService.formSubmit(dto, 101L);
         assertNotNull(response);
-        // Mess reduction leaves = inclusive days (6) - 3 = 3 days
-        assertEquals(3, response.getTotalHolidays());
+        // Days between leaving (26 Feb) and arrival (2 Mar), both billed: 27, 28, 29 Feb, 1 Mar = 4; minus 3 = 1
+        assertEquals(1, response.getTotalHolidays());
     }
 }

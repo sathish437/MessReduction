@@ -90,6 +90,13 @@ public class ReductionForm {
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate toDate;
 
+    /**
+     * The deduction (HOLIDAY_DEDUCTION_DAYS) the request was counted with; null on
+     * requests saved before it was stored (see utils.ReducedDays).
+     */
+    @Column(name = "holiday_deduction_days")
+    private Integer holidayDeductionDays;
+
     @Column(length = 1000)
     private String additionalRemarks;
 

@@ -212,7 +212,9 @@ public class ReductionFormService {
         validateNewSubmission(studentId, dto, studentDetails);
 
         String assignedDeputyWarden = resolveAssignedDeputyWarden(studentDetails.getGender(), dto.getYear());
-        ReductionForm reductionForm = ReductionFormMapper.mapToReductionForm(dto, studentDetails, com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate(), calculateTotalLeaves(dto), assignedDeputyWarden);
+        int deduction = getHolidayDeductionDays();
+        ReductionForm reductionForm = ReductionFormMapper.mapToReductionForm(dto, studentDetails, com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate(), calculateTotalLeaves(dto, deduction), assignedDeputyWarden);
+        reductionForm.setHolidayDeductionDays(deduction);
         reductionForm.setCurrentStatus(FormStatus.PendingDeputyWarden);
         reductionFormRepo.save(reductionForm);
         log.info("Student request created");
@@ -339,7 +341,9 @@ public class ReductionFormService {
         form.setReason(dto.getReason());
         form.setAdditionalRemarks(dto.getAdditionalRemarks());
         form.setPresentDate(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate());
-        form.setTotalHolidays(calculateTotalLeaves(dto));
+        int deduction = getHolidayDeductionDays();
+        form.setTotalHolidays(calculateTotalLeaves(dto, deduction));
+        form.setHolidayDeductionDays(deduction);
         
         FormStatus newStatus = FormStatus.PendingDeputyWarden;
         String stageName = "Deputy Warden";
@@ -1442,7 +1446,7 @@ public class ReductionFormService {
         if (dto.getToDate() != null && dto.getArrivalDate().isBefore(dto.getToDate())) {
             throw new DateNotValidException("Arrival Date must be greater than or equal to To Date");
         }
-        calculateTotalLeaves(dto);
+        calculateTotalLeaves(dto, getHolidayDeductionDays());
     }
 
     /** Requests a student may submit per day (DAILY_SUBMISSION_LIMIT, set in GCES Office; default 3). */
@@ -1484,14 +1488,16 @@ public class ReductionFormService {
                 .orElse(3);
     }
 
-    private long calculateTotalLeaves(ReductionFormReqDTO dto) {
-        LocalDate endDate = dto.getToDate() != null ? dto.getToDate() : dto.getArrivalDate();
-        long inclusiveDays = ChronoUnit.DAYS.between(dto.getLeaveDate(), endDate) + 1;
-        int n = getHolidayDeductionDays();
-        if (inclusiveDays > n) {
-            return inclusiveDays - n;
+    /**
+     * Reduced days: the days between the leaving day and the arrival day (both of
+     * which are billed) minus the deduction n. See utils.ReducedDays.
+     */
+    private long calculateTotalLeaves(ReductionFormReqDTO dto, int n) {
+        long reduced = com.hostel.MessReduction.utils.ReducedDays.reduced(dto.getLeaveDate(), dto.getToDate(), dto.getArrivalDate(), n);
+        if (reduced > 0) {
+            return reduced;
         }
-        throw new TotalLeaveDateCountException("Leave duration must be more than " + n + " days to apply for mess reduction");
+        throw new TotalLeaveDateCountException("Mess reduction needs more than " + n + " days between the day you leave and the day you return (both of those days are billed).");
     }
 
     private void validateBulkRequest(List<Long> formIds) {

@@ -25,7 +25,7 @@ const AdminSettings = () => {
       icon: FiCalendar,
       title: 'Days deducted from each leave',
       value: days(settings.deductionDays),
-      note: 'The first days of every leave are not reduced. A request needs more days away than this to qualify. Approved requests keep the number of days stored when they were submitted.'
+      note: 'The leaving day and the arrival day are always billed. Of the days in between, this many are not reduced; the rest are reduced, from the day after leaving. A request needs more days in between than this. Each request keeps the deduction it was submitted with.'
     },
     {
       icon: FiLayers,

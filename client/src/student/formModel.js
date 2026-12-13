@@ -1,14 +1,12 @@
-// The reasons students could already choose from; "Other" asks for a description.
+// The reasons students choose from (same list as the hostel app); "Others" asks for a description.
 export const REASONS = [
+  "Study holidays",
+  "Exam holidays",
+  "Medical leave",
   "Going to home",
-  "Going to hospital",
-  "Attending symposium",
-  "Attending conference",
-  "Attending workshop",
-  "Industrial visit",
   "Sports event",
 ];
-export const OTHER = "Other";
+export const OTHER = "Others";
 
 // Year and room are not on the form: the server takes them from the hostel records.
 export const EMPTY_FORM = {

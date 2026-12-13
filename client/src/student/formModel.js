@@ -10,9 +10,8 @@ export const REASONS = [
 ];
 export const OTHER = "Other";
 
+// Year and room are not on the form: the server takes them from the hostel records.
 export const EMPTY_FORM = {
-  year: "",
-  room: "",
   leaveDate: "",
   leaveTime: "",
   arrivalDate: "",
@@ -22,25 +21,19 @@ export const EMPTY_FORM = {
   additionalRemarks: "",
 };
 
-/** Builds form values from an existing request (for edit and resubmit, or to prefill year and room). */
-export function formFromRequest(req, { schedule = true } = {}) {
+/** Builds form values from an existing request, to correct and resubmit it. */
+export function formFromRequest(req) {
   if (!req) return { ...EMPTY_FORM };
   const known = REASONS.includes(req.reason);
   return {
     ...EMPTY_FORM,
-    year: req.year ? String(req.year) : "",
-    room: req.roomNo != null ? String(req.roomNo) : "",
-    ...(schedule
-      ? {
-          leaveDate: req.leaveDate || "",
-          leaveTime: (req.leaveTime || "").slice(0, 5),
-          arrivalDate: req.arrivalDate || "",
-          arrivalTime: (req.arrivalTime || "").slice(0, 5),
-          reason: req.reason ? (known ? req.reason : OTHER) : "",
-          otherReason: req.reason && !known ? req.reason : "",
-          additionalRemarks: req.additionalRemarks || "",
-        }
-      : {}),
+    leaveDate: req.leaveDate || "",
+    leaveTime: (req.leaveTime || "").slice(0, 5),
+    arrivalDate: req.arrivalDate || "",
+    arrivalTime: (req.arrivalTime || "").slice(0, 5),
+    reason: req.reason ? (known ? req.reason : OTHER) : "",
+    otherReason: req.reason && !known ? req.reason : "",
+    additionalRemarks: req.additionalRemarks || "",
   };
 }
 

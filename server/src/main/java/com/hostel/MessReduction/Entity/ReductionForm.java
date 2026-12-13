@@ -48,9 +48,10 @@ public class ReductionForm {
     @Min(1)
     @Max(4)
     private Integer year;
-    @Column(length = 6,nullable = false)
+    /** The room on the hostel record when the request was made, for example P-401. */
+    @Column(length = 16,nullable = false)
     @NotNull
-    private Long roomNo;
+    private String roomNo;
     @NotNull
     @Schema(type = "string", example = "2026-04-27")
     @JsonFormat(pattern = "yyyy-MM-dd")

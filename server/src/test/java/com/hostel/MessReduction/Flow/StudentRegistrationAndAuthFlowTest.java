@@ -72,6 +72,9 @@ public class StudentRegistrationAndAuthFlowTest {
     void setUp() {
         studentAuthService = new StudentAuthService(studentDetailsRepo, hostelUserRepository, hostelStudentRepository, hostelDbReadService, studentVerificationService, passwordEncoder, jwtUtil, centralIdentityService);
 
+        // The account has a student record in GCES Hostel (staff accounts have none).
+        org.mockito.Mockito.lenient().when(hostelStudentRepository.findByUserId("21CS050"))
+                .thenReturn(Optional.of(new com.hostel.MessReduction.Entity.readonly.HostelStudent()));
         hostelUser = new HostelUser();
         try {
             java.lang.reflect.Field idField = HostelUser.class.getDeclaredField("id");

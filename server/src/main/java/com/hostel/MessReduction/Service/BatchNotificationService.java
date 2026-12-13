@@ -23,6 +23,7 @@ public class BatchNotificationService {
     private final PushNotificationService pushNotificationService;
     private final FirebaseNotificationService firebaseNotificationService;
     private final ReductionFormRepo reductionFormRepo;
+    private final com.hostel.MessReduction.Repo.StaffUsersRepo staffUsersRepo;
 
     @Value("${notification.batch.enabled:true}")
     private boolean batchEnabled;
@@ -30,7 +31,9 @@ public class BatchNotificationService {
     public BatchNotificationService(QueuedNotificationRepository queuedRepo, 
                                     PushNotificationService pushNotificationService,
                                     FirebaseNotificationService firebaseNotificationService,
-                                    ReductionFormRepo reductionFormRepo) {
+                                    ReductionFormRepo reductionFormRepo,
+                                    com.hostel.MessReduction.Repo.StaffUsersRepo staffUsersRepo) {
+        this.staffUsersRepo = staffUsersRepo;
         this.queuedRepo = queuedRepo;
         this.pushNotificationService = pushNotificationService;
         this.firebaseNotificationService = firebaseNotificationService;
@@ -161,13 +164,14 @@ public class BatchNotificationService {
         if (recipient == null) {
             return false;
         }
-        if (recipient.startsWith("deputy")) {
+        com.hostel.MessReduction.Entity.Role role = positionRole(recipient);
+        if (role == com.hostel.MessReduction.Entity.Role.DeputyWarden) {
             return form.getCurrentStatus() == FormStatus.PendingDeputyWarden;
         }
-        if ("warden".equalsIgnoreCase(recipient) || recipient.startsWith("warden")) {
+        if (role == com.hostel.MessReduction.Entity.Role.Warden) {
             return form.getCurrentStatus() == FormStatus.PendingWarden;
         }
-        if ("office".equalsIgnoreCase(recipient)) {
+        if (role == com.hostel.MessReduction.Entity.Role.Office) {
             return form.getCurrentStatus() == FormStatus.PendingOffice;
         }
         return form.getCurrentStatus() == FormStatus.PendingDeputyWarden
@@ -182,19 +186,15 @@ public class BatchNotificationService {
         if (recipient.contains("@")) {
             return "/student-dashboard";
         }
-        if ("warden".equalsIgnoreCase(recipient) || recipient.startsWith("warden")) {
-            return "/warden";
-        }
-        if ("office".equalsIgnoreCase(recipient)) {
-            return "/office";
-        }
-        if (recipient.startsWith("deputy")) {
-            if (totalCount == 1 && singleFormId != null && singleFormId > 0) {
-                return "/deputy/request/" + singleFormId;
-            }
-            return "/deputy";
-        }
-        return "/student-dashboard";
+        boolean single = totalCount == 1 && singleFormId != null && singleFormId > 0;
+        return NotificationService.redirectFor(positionRole(recipient), single ? singleFormId : null);
+    }
+
+    /** The role of a position recipient (read from the position, not its name); null for students. */
+    private com.hostel.MessReduction.Entity.Role positionRole(String recipient) {
+        if (staffUsersRepo == null || recipient == null || recipient.contains("@")) return null;
+        return staffUsersRepo.findByUserName(recipient)
+                .map(com.hostel.MessReduction.Entity.StaffUsers::getRole).orElse(null);
     }
 }
 

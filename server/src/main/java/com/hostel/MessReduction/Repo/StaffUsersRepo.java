@@ -11,7 +11,7 @@ import java.util.Optional;
 public interface StaffUsersRepo extends JpaRepository<StaffUsers, Long> {
     Optional<StaffUsers> findByUserName(String userName);
     boolean existsByUserName(String userName);
-    Optional<StaffUsers> findByRoleAndGenderAndYear(Role role, Gender gender, Integer year);
+    List<StaffUsers> findByRoleAndGenderAndYearOrderByUserIdAsc(Role role, Gender gender, Integer year);
     List<StaffUsers> findByRole(Role role);
     List<StaffUsers> findByRoleAndYearOrderByUserIdAsc(Role role, Integer year);
     List<StaffUsers> findByRoleAndYearIsNullOrderByUserIdAsc(Role role);

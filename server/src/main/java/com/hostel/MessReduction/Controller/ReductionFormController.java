@@ -7,6 +7,7 @@ import com.hostel.MessReduction.DTO.ResDTO.RequestTrackingResDTO;
 import com.hostel.MessReduction.Entity.StudentDetails;
 import com.hostel.MessReduction.Service.ReductionFormService;
 import com.hostel.MessReduction.Service.ExtraSubmissionService;
+import com.hostel.MessReduction.Service.HostelPlacementService;
 import com.hostel.MessReduction.security.CustomUserDetails;
 import com.hostel.MessReduction.CustomException.BadRequestException;
 import com.hostel.MessReduction.CustomException.UnauthorizedUserException;
@@ -27,10 +28,22 @@ public class ReductionFormController {
     private static final Logger logger = LoggerFactory.getLogger(ReductionFormController.class);
     private final ReductionFormService reductionFormService;
     private final ExtraSubmissionService extraSubmissionService;
+    private final HostelPlacementService hostelPlacementService;
 
-    public ReductionFormController(ReductionFormService reductionFormService, ExtraSubmissionService extraSubmissionService) {
+    public ReductionFormController(ReductionFormService reductionFormService, ExtraSubmissionService extraSubmissionService,
+                                   HostelPlacementService hostelPlacementService) {
         this.reductionFormService = reductionFormService;
         this.extraSubmissionService = extraSubmissionService;
+        this.hostelPlacementService = hostelPlacementService;
+    }
+
+    /** The signed-in student's GCES Hostel account, whose year and room a request uses. */
+    private String centralUserId(Authentication authentication) {
+        if (authentication != null && authentication.getPrincipal() instanceof CustomUserDetails student
+                && student.getCentralUserId() != null) {
+            return student.getCentralUserId();
+        }
+        throw new UnauthorizedUserException("Please sign in again.");
     }
 
     private void validateStudentAccess(Long studentId, Authentication authentication) {
@@ -62,11 +75,14 @@ public class ReductionFormController {
     public ResponseEntity<?> fetchStudentData(@PathVariable Long studentId, Authentication authentication) {
         logger.info("Student controller entered: GET /Student/{}", studentId);
         validateStudentAccess(studentId, authentication);
+        String centralUserId = centralUserId(authentication);
         try {
             if (studentId == null || studentId <= 0) {
                 return ResponseEntity.badRequest().body(java.util.Map.of("message", "Invalid student ID", "statusCode", 400));
             }
             java.util.Map<String, Object> response = reductionFormService.getStudentProfileWithForms(studentId);
+            // Department, year and room come from the hostel records; the request form shows them read-only.
+            response.put("hostel", hostelPlacementService.view(centralUserId));
             logger.info("Response successfully mapped and returning 200 OK");
             return ResponseEntity.ok(response);
         } catch (com.hostel.MessReduction.CustomException.StudentNotFoundException e) {
@@ -90,6 +106,7 @@ public class ReductionFormController {
             @PathVariable Long studentId,
             Authentication authentication) {
         validateStudentAccess(studentId, authentication);
+        hostelPlacementService.applyTo(dto, centralUserId(authentication));
         return ResponseEntity.ok(reductionFormService.formSubmit(dto, studentId));
     }
 
@@ -117,6 +134,7 @@ public class ReductionFormController {
             @Valid @RequestBody ReductionFormReqDTO dto,
             Authentication authentication) {
         validateStudentAccess(studentId, authentication);
+        hostelPlacementService.applyTo(dto, centralUserId(authentication));
         return ResponseEntity.ok(reductionFormService.resubmitForm(formId, studentId, dto));
     }
 

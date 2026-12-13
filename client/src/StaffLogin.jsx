@@ -2,7 +2,7 @@ import React, { useState } from "react"
 import { motion } from "framer-motion"
 import { FiUser, FiArrowRight, FiShield, FiAlertCircle } from "react-icons/fi"
 import apiClient from "./api/apiClient"
-import { setStaffAuth, getStaffDashboardRoute } from "./services/authService"
+import { setStaffAuth, staffPersonFrom, getStaffDashboardRoute } from "./services/authService"
 import PasswordInput from "./PasswordInput"
 import AuthShell, { AuthCardHeader } from "./components/AuthShell"
 
@@ -30,16 +30,11 @@ function StaffLogin({ onNavigate }) {
   const [password, setPassword] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(() => ssoErrorFromUrl())
-  // Set when the person holds several Mess Reduction positions: [{position, role, label}]
+  // Set when the person holds several Mess Reduction positions: [{position, role, label, gender?, year?}]
   const [positions, setPositions] = useState(null)
 
   const finishLogin = (data) => {
-    setStaffAuth(data.token, data.username, data.role, {
-      staffId: data.staffId,
-      name: data.name,
-      positionLabel: data.positionLabel,
-      positions: data.positions,
-    });
+    setStaffAuth(data.token, data.username, data.role, staffPersonFrom(data));
     const redirectRoute = getStaffDashboardRoute(data.role, data.username);
     if (redirectRoute && onNavigate) {
       onNavigate(redirectRoute);
@@ -123,7 +118,7 @@ function StaffLogin({ onNavigate }) {
         <AuthCardHeader
           eyebrow="Staff Portal"
           title="Staff sign in"
-          subtitle="Sign in with your GCES Hostel staff ID and password."
+          subtitle="Use the staff ID the hostel office created for you in GCES Office, and your GCES Hostel password."
           icon={<FiShield size={18} />}
         />
 

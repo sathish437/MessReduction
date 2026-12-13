@@ -118,6 +118,18 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(exp.getMessage(), HttpStatus.CONFLICT);
     }
 
+    /** A route that does not exist (for example a removed endpoint) is a 404, not a server error. */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<HashMap<String, Object>> handleNoResource(org.springframework.web.servlet.resource.NoResourceFoundException exp) {
+        return buildErrorResponse("Not found", HttpStatus.NOT_FOUND);
+    }
+
+    /** A known path called with the wrong method is a 405, not a server error. */
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<HashMap<String, Object>> handleMethodNotSupported(org.springframework.web.HttpRequestMethodNotSupportedException exp) {
+        return buildErrorResponse(exp.getMessage(), HttpStatus.METHOD_NOT_ALLOWED);
+    }
+
     @ExceptionHandler(PositionChoiceRequiredException.class)
     public ResponseEntity<HashMap<String, Object>> handlePositionChoice(PositionChoiceRequiredException exp) {
         HashMap<String, Object> map = new HashMap<>();

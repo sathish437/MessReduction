@@ -90,8 +90,11 @@ public class JwtFilter extends OncePerRequestFilter {
                         // Sessions must still match the central account (disabled / password changed).
                         // As for staff: no central account claims, or no way to check them, means no session.
                         io.jsonwebtoken.Claims claims = staffJwtUtil.claims(jwt);
-                        isValid = centralSessionValidator.studentSessionValid(
-                                claims.get("uid", String.class), claims.get("fp", String.class));
+                        String uid = claims.get("uid", String.class);
+                        isValid = centralSessionValidator.studentSessionValid(uid, claims.get("fp", String.class));
+                        if (isValid && userDetails instanceof CustomUserDetails student) {
+                            student.setCentralUserId(uid);
+                        }
                     }
                 } else {
                     // Staff: subject = position, actor = the signed-in person (GCESHostel staff ID).

@@ -15,4 +15,12 @@ public class StaffValidateResDTO {
     /** GCESHostel staff ID and name of the signed-in person. */
     private String staffId;
     private String name;
+    /** The position this session works in: its label and scope (null where the role has none). */
+    private String positionLabel;
+    private String gender;
+    private Integer year;
+
+    public StaffValidateResDTO(boolean valid, String username, Role role, String staffId, String name) {
+        this(valid, username, role, staffId, name, null, null, null);
+    }
 }

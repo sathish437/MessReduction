@@ -90,8 +90,8 @@ public class ConcurrentSubmissionRaceFlowTest {
         lenient().when(studentDetailsRepo.findById(101L)).thenReturn(Optional.of(student));
         lenient().when(studentDetailsRepo.save(any(StudentDetails.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        lenient().when(staffUsersRepo.findByRoleAndGenderAndYear(Role.DeputyWarden, Gender.MALE, 2))
-                .thenReturn(Optional.of(deputyWarden));
+        lenient().when(staffUsersRepo.findByRoleAndGenderAndYearOrderByUserIdAsc(Role.DeputyWarden, Gender.MALE, 2))
+                .thenReturn(java.util.List.of(deputyWarden));
     }
 
     @Test
@@ -130,7 +130,7 @@ public class ConcurrentSubmissionRaceFlowTest {
                     startLatch.await(); // Launch simultaneous requests at the exact same instant
                     ReductionFormReqDTO dto = new ReductionFormReqDTO();
                     dto.setYear(2);
-                    dto.setRoomNo(101L);
+                    dto.setRoomNo("101");
                     dto.setLeaveDate(LocalDate.now().plusDays(1 + index * 5));
                     dto.setLeaveTime(LocalTime.of(9, 0));
                     dto.setToDate(LocalDate.now().plusDays(5 + index * 5));

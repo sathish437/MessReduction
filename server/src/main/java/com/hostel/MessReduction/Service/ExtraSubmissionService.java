@@ -22,6 +22,7 @@ public class ExtraSubmissionService {
     private final ExtraSubmissionRequestRepo extraSubmissionRequestRepo;
     private final StudentDetailsRepo studentDetailsRepo;
     private final NotificationService notificationService;
+    private final com.hostel.MessReduction.Repo.StaffUsersRepo staffUsersRepo;
 
     public ExtraSubmissionRequest requestExtraSubmission(Long studentId, String reason) {
         StudentDetails student = studentDetailsRepo.findById(studentId)
@@ -41,8 +42,9 @@ public class ExtraSubmissionService {
         
         ExtraSubmissionRequest saved = extraSubmissionRequestRepo.save(request);
 
-        // Notify Admin (Assuming Admin uses 'MasterAdmin')
-        notificationService.createNotification("MasterAdmin", "New extra submission request from " + student.getName(), "EXTRA_REQUEST", saved.getId());
+        // Notify the Mess Reduction administrator position(s); whoever the office assigned works there.
+        staffUsersRepo.findByRole(com.hostel.MessReduction.Entity.Role.ADMIN).forEach(admin ->
+                notificationService.createNotification(admin.getUserName(), "New extra submission request from " + student.getName(), "EXTRA_REQUEST", saved.getId()));
 
         return saved;
     }

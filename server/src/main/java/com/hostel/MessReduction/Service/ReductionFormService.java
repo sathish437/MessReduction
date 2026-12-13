@@ -70,6 +70,8 @@ public class ReductionFormService {
     private final com.hostel.MessReduction.Repo.SystemSettingsRepo systemSettingsRepo;
     private final SseNotificationService sseNotificationService;
     private final StudentSseService studentSseService;
+    /** Finds or creates position queues by role and scope; null only in hand-built unit tests. */
+    private final StaffPositionService staffPositionService;
 
     public ReductionFormService(ReductionFormRepo reductionFormRepo,
                                 StudentDetailsRepo studentDetailsRepo,
@@ -82,7 +84,7 @@ public class ReductionFormService {
                                 com.hostel.MessReduction.Repo.SystemSettingsRepo systemSettingsRepo) {
         this(reductionFormRepo, studentDetailsRepo, reductionFormHistoryRepo, activityLogService,
              notificationService, staffUsersRepo, autoAcceptSettingsRepo, auditLogRepo,
-             systemSettingsRepo, null, null);
+             systemSettingsRepo, null, null, null);
     }
 
     public ReductionFormService(ReductionFormRepo reductionFormRepo,
@@ -97,7 +99,7 @@ public class ReductionFormService {
                                 SseNotificationService sseNotificationService) {
         this(reductionFormRepo, studentDetailsRepo, reductionFormHistoryRepo, activityLogService,
              notificationService, staffUsersRepo, autoAcceptSettingsRepo, auditLogRepo,
-             systemSettingsRepo, sseNotificationService, null);
+             systemSettingsRepo, sseNotificationService, null, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -111,7 +113,8 @@ public class ReductionFormService {
                                 AuditLogRepo auditLogRepo,
                                 com.hostel.MessReduction.Repo.SystemSettingsRepo systemSettingsRepo,
                                 @org.springframework.beans.factory.annotation.Autowired(required = false) SseNotificationService sseNotificationService,
-                                @org.springframework.beans.factory.annotation.Autowired(required = false) StudentSseService studentSseService) {
+                                @org.springframework.beans.factory.annotation.Autowired(required = false) StudentSseService studentSseService,
+                                StaffPositionService staffPositionService) {
         this.reductionFormRepo = reductionFormRepo;
         this.studentDetailsRepo = studentDetailsRepo;
         this.reductionFormHistoryRepo = reductionFormHistoryRepo;
@@ -123,6 +126,7 @@ public class ReductionFormService {
         this.systemSettingsRepo = systemSettingsRepo;
         this.sseNotificationService = sseNotificationService;
         this.studentSseService = studentSseService;
+        this.staffPositionService = staffPositionService;
     }
 
 
@@ -277,7 +281,7 @@ public class ReductionFormService {
             }
         } else if (form.getCurrentStatus() == FormStatus.PendingWarden) {
             staffUsersRepo.findByRole(Role.Warden).forEach(warden -> {
-                if ("warden".equals(warden.getUserName()) || ("warden" + form.getYear()).equals(warden.getUserName())) {
+                if (wardenCovers(warden, form.getYear())) {
                     notificationService.createNotification(warden.getUserName(), "New Mess Reduction Request Pending.", "NORMAL_REQUEST", form.getFormId());
                 }
             });
@@ -446,6 +450,10 @@ public class ReductionFormService {
     public List<ReductionFormResDTO> wardenPendingStatus(String userName, String gender, Integer year) {
         autoDeactivateAllExpiredForms();
         Integer wardenYear = resolveWardenYear(userName);
+        // A warden assigned to one year sees only that year, whatever year the request names.
+        if (wardenYear != null) {
+            year = wardenYear;
+        }
         List<ReductionForm> forms;
 
         // Apply filters based on parameters
@@ -877,7 +885,7 @@ public class ReductionFormService {
             activityLogs.add(activityLogRequest);
 
             for (StaffUsers warden : wardens) {
-                if ("warden".equals(warden.getUserName()) || ("warden" + form.getYear()).equals(warden.getUserName())) {
+                if (wardenCovers(warden, form.getYear())) {
                     notificationItems.add(new NotificationService.BatchNotificationItem(
                         warden.getUserName(), "New Mess Reduction Request Pending.", "NORMAL_REQUEST", form.getFormId(), "Warden"
                     ));
@@ -1527,23 +1535,24 @@ public class ReductionFormService {
         return status == FormStatus.RejectedWarden || status == FormStatus.RejectedDeputyWarden || status == FormStatus.RejectedOffice;
     }
 
+    /** The year a warden position reviews, or null when it reviews all years. */
     private Integer resolveWardenYear(String userName) {
-        if (userName != null) {
-            Optional<StaffUsers> staffOpt = staffUsersRepo.findByUserName(userName);
-            if (staffOpt.isPresent() && staffOpt.get().getRole() == Role.Warden) {
-                return staffOpt.get().getYear();
-            }
+        return positionWithRole(userName, Role.Warden).getYear();
+    }
+
+    /** A warden position with no year covers all years. */
+    private static boolean wardenCovers(StaffUsers warden, Integer year) {
+        return warden.getYear() == null || warden.getYear().equals(year);
+    }
+
+    /** The position the session works in, if it has the given role; otherwise the user is refused. */
+    private StaffUsers positionWithRole(String userName, Role role) {
+        if (userName == null) {
+            throw new UnauthorizedUserException("Unauthorized user");
         }
-        if ("warden".equals(userName)) {
-            return null;
-        }
-        return switch (userName) {
-            case "warden1" -> 1;
-            case "warden2" -> 2;
-            case "warden3" -> 3;
-            case "warden4" -> 4;
-            default -> throw new UnauthorizedUserException("Unauthorized user");
-        };
+        return staffUsersRepo.findByUserName(userName)
+                .filter(p -> p.getRole() == role)
+                .orElseThrow(() -> new UnauthorizedUserException("Unauthorized user"));
     }
 
     private void validateWardenYear(ReductionForm form, Integer year) {
@@ -1553,25 +1562,24 @@ public class ReductionFormService {
     }
 
     private int resolveDeputyWardenYear(String userName) {
-        if (userName != null) {
-            Optional<StaffUsers> staffOpt = staffUsersRepo.findByUserName(userName);
-            if (staffOpt.isPresent() && staffOpt.get().getRole() == Role.DeputyWarden && staffOpt.get().getYear() != null) {
-                return staffOpt.get().getYear();
-            }
+        StaffUsers position = positionWithRole(userName, Role.DeputyWarden);
+        if (position.getYear() == null) {
+            throw new UnauthorizedUserException("Unauthorized user");
         }
-        validateDeputyWardenUser(userName);
-        if (userName != null && userName.matches("deputyWarden[1-8]")) {
-            int deputyNumber = Integer.parseInt(userName.substring("deputyWarden".length()));
-            return deputyNumber > 4 ? deputyNumber - 4 : deputyNumber;
-        }
-        return 1;
+        return position.getYear();
     }
 
     private String resolveAssignedDeputyWarden(Gender gender, Integer year) {
         if (gender == null || year == null) {
             throw new BadRequestException("Student gender and year are required for deputy warden routing");
         }
-        return staffUsersRepo.findByRoleAndGenderAndYear(Role.DeputyWarden, gender, year)
+        // The queue for the student's hostel and year; it is created the first time it is needed,
+        // so the request waits there until the office assigns a deputy warden in GCES Office.
+        if (staffPositionService != null) {
+            return staffPositionService.deputyQueue(gender, year).getUserName();
+        }
+        return staffUsersRepo.findByRoleAndGenderAndYearOrderByUserIdAsc(Role.DeputyWarden, gender, year).stream()
+                .findFirst()
                 .map(StaffUsers::getUserName)
                 .orElseThrow(() -> new BadRequestException("Unable to assign a deputy warden for the given gender and year"));
     }
@@ -1583,20 +1591,12 @@ public class ReductionFormService {
     }
 
     private void validateDeputyWardenUser(String userName) {
-        if (userName == null) {
-            throw new UnauthorizedUserException("Unauthorized user");
-        }
-        Optional<StaffUsers> staffOpt = staffUsersRepo.findByUserName(userName);
-        if (staffOpt.isPresent() && staffOpt.get().getRole() == Role.DeputyWarden) {
-            return;
-        }
-        if (!userName.matches("deputyWarden[1-8]")) {
-            throw new UnauthorizedUserException("Unauthorized user");
-        }
+        positionWithRole(userName, Role.DeputyWarden);
     }
 
     static final String OFFICE_VISIT_TYPE = "OFFICE_VISIT";
-    static final String OFFICE_VISIT_MESSAGE = "Your mess reduction request is now with the hostel office. Visit the hostel office in person with your latest mess bill payment receipt to complete the final verification. The office gives its final approval only after this check.";
+    /** Stored in mr_app_notification.message, which holds at most 255 characters. */
+    static final String OFFICE_VISIT_MESSAGE = "Your request is now with the hostel office. Visit the office in person with your latest mess bill payment receipt for the final check; approval is given only after it. If your mess reduction falls during your examinations, also bring your hall ticket.";
 
     /** The request reached the hostel office: the student must now come in person with the receipt. */
     private void notifyReachedOffice(ReductionForm form) {
@@ -1645,16 +1645,7 @@ public class ReductionFormService {
     }
 
     private void validateOfficeUser(String userName) {
-        if (userName == null) {
-            throw new UnauthorizedUserException("Unauthorized user");
-        }
-        Optional<StaffUsers> staffOpt = staffUsersRepo.findByUserName(userName);
-        if (staffOpt.isPresent() && staffOpt.get().getRole() == Role.Office) {
-            return;
-        }
-        if (!"office".equals(userName)) {
-            throw new UnauthorizedUserException("Unauthorized user");
-        }
+        positionWithRole(userName, Role.Office);
     }
 
     public AutoAcceptSettings getAutoAcceptSettings(String username) {
@@ -1662,7 +1653,9 @@ public class ReductionFormService {
                 .orElseGet(() -> {
                     AutoAcceptSettings defaultSettings = new AutoAcceptSettings();
                     defaultSettings.setUsername(username);
-                    defaultSettings.setRole(username.startsWith("deputy") ? "DEPUTY_WARDEN" : "WARDEN");
+                    defaultSettings.setRole(staffUsersRepo.findByUserName(username)
+                            .filter(p -> p.getRole() == Role.DeputyWarden).isPresent()
+                            ? "DEPUTY_WARDEN" : "WARDEN");
                     defaultSettings.setEnabled(false);
                     defaultSettings.setFromDate(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate());
                     defaultSettings.setToDate(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate());
@@ -1839,17 +1832,21 @@ public class ReductionFormService {
     }
 
     private boolean checkAndApplyAutoAcceptForWarden(ReductionForm form) {
-        String yearWarden = "warden" + form.getYear();
-        
-        Optional<AutoAcceptSettings> wardenSettingOpt = autoAcceptSettingsRepo.findByUsername(yearWarden);
-        if (wardenSettingOpt.isEmpty() || !wardenSettingOpt.get().isEnabled()) {
-            wardenSettingOpt = autoAcceptSettingsRepo.findByUsername("warden");
-        }
-        
+        // The year's own warden queue first, then the all-years queue: the first one with
+        // Auto Accept switched on decides.
+        List<StaffUsers> covering = new java.util.ArrayList<>(
+                staffUsersRepo.findByRoleAndYearOrderByUserIdAsc(Role.Warden, form.getYear()));
+        covering.addAll(staffUsersRepo.findByRoleAndYearIsNullOrderByUserIdAsc(Role.Warden));
+        Optional<AutoAcceptSettings> wardenSettingOpt = covering.stream()
+                .map(w -> autoAcceptSettingsRepo.findByUsername(w.getUserName()))
+                .flatMap(Optional::stream)
+                .filter(AutoAcceptSettings::isEnabled)
+                .findFirst();
+
         if (wardenSettingOpt.isEmpty()) {
             return false;
         }
-        
+
         AutoAcceptSettings settings = wardenSettingOpt.get();
         if (!settings.isEnabled() || !isWithinDateRange(settings) || !isMatchingDepartmentAndYear(settings, form)) {
             return false;

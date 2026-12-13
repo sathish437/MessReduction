@@ -143,10 +143,8 @@ public class NotificationService {
 
             if (item.recipientRole() != null) {
                 notification.setRecipientRole(item.recipientRole());
-            } else if (recipientUsername.startsWith("deputy") || recipientUsername.startsWith("warden") || "office".equalsIgnoreCase(recipientUsername)) {
-                staffUsersRepo.findByUserName(recipientUsername).ifPresent(staff -> {
-                    notification.setRecipientRole(staff.getRole().name());
-                });
+            } else if (positionRole(recipientUsername) != null) {
+                notification.setRecipientRole(positionRole(recipientUsername).name());
             } else {
                 notification.setRecipientRole("STUDENT");
             }
@@ -290,13 +288,12 @@ public class NotificationService {
         if ("APPROVED".equals(type) || (message != null && message.toLowerCase().contains("approved"))) {
             return "Request Approved";
         }
-        if (recipientUsername != null) {
-            if (recipientUsername.startsWith("deputy")) {
-                return "New Mess Reduction Request";
-            }
-            if ("warden".equalsIgnoreCase(recipientUsername) || recipientUsername.startsWith("warden") || "office".equalsIgnoreCase(recipientUsername)) {
-                return "Mess Reduction Request Pending";
-            }
+        Role role = positionRole(recipientUsername);
+        if (role == Role.DeputyWarden) {
+            return "New Mess Reduction Request";
+        }
+        if (role == Role.Warden || role == Role.Office) {
+            return "Mess Reduction Request Pending";
         }
         return "Mess Reduction Update";
     }
@@ -326,18 +323,19 @@ public class NotificationService {
             return baseMsg;
         }
 
-        if (recipientUsername != null) {
-            if (recipientUsername.startsWith("deputy")) {
+        Role role = positionRole(recipientUsername);
+        if (role != null) {
+            if (role == Role.DeputyWarden) {
                 String studentName = (form != null && form.getStudentDetails() != null) ? form.getStudentDetails().getName() : null;
                 if (studentName != null && !studentName.trim().isEmpty()) {
                     return "New mess reduction request from " + studentName + ".";
                 }
                 return "A new mess reduction request requires your approval.";
             }
-            if ("warden".equalsIgnoreCase(recipientUsername) || recipientUsername.startsWith("warden")) {
+            if (role == Role.Warden) {
                 return "A mess reduction request is waiting for your approval.";
             }
-            if ("office".equalsIgnoreCase(recipientUsername)) {
+            if (role == Role.Office) {
                 return "A mess reduction request is waiting for Office approval.";
             }
         }
@@ -352,19 +350,24 @@ public class NotificationService {
         if (recipientUsername.contains("@")) {
             return "/student-dashboard";
         }
-        if ("warden".equalsIgnoreCase(recipientUsername) || recipientUsername.startsWith("warden")) {
-            return "/warden";
-        }
-        if ("office".equalsIgnoreCase(recipientUsername)) {
-            return "/office";
-        }
-        if (recipientUsername.startsWith("deputy")) {
-            if (formId != null && formId > 0) {
-                return "/deputy/request/" + formId;
-            }
-            return "/deputy";
-        }
-        return "/student-dashboard";
+        return redirectFor(positionRole(recipientUsername), formId != null && formId > 0 ? formId : null);
+    }
+
+    /** The staff page for a position's role (students: their dashboard). */
+    static String redirectFor(Role role, Long singleFormId) {
+        if (role == null) return "/student-dashboard";
+        return switch (role) {
+            case Warden -> "/warden";
+            case Office -> "/office";
+            case DeputyWarden -> singleFormId != null ? "/deputy/request/" + singleFormId : "/deputy";
+            case ADMIN -> "/admin";
+        };
+    }
+
+    /** The role of a position recipient; null for students (register numbers or e-mail). */
+    private Role positionRole(String recipientUsername) {
+        if (recipientUsername == null || recipientUsername.isBlank() || recipientUsername.contains("@")) return null;
+        return staffUsersRepo.findByUserName(recipientUsername).map(StaffUsers::getRole).orElse(null);
     }
 
     public List<AppNotification> getUserNotifications(String username) {

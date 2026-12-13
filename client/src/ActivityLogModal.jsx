@@ -112,13 +112,16 @@ export default function ActivityLogModal({
     }, [debouncedSearch, selectedDept, selectedYear, fromDate, toDate, size, isOpen]);
 
     // Display name helpers
-    const formatActorName = (staffName) => {
+    // The actor is described by the stored role and, when recorded, the person who acted
+    // ("position (Name, STAFFID)"). Position names are keys only and are not shown or parsed.
+    const ROLE_LABELS = { DeputyWarden: "Deputy Warden", Warden: "Warden", Office: "Office", ADMIN: "Administrator" };
+    const formatActorName = (staffName, staffRole) => {
         if (!staffName) return "—";
         if (staffName === "SYSTEM") return "Auto Accept";
-        if (/^deputyWarden\d+$/i.test(staffName)) return "Deputy Warden";
-        if (/^warden\d*$/i.test(staffName)) return "Warden";
-        if (/^office$/i.test(staffName)) return "Office";
-        return staffName;
+        const person = /\(([^()]+)\)\s*$/.exec(staffName)?.[1];
+        const roleLabel = ROLE_LABELS[staffRole];
+        if (roleLabel && person) return `${roleLabel} - ${person}`;
+        return roleLabel || person || staffName;
     };
 
     const formatActionBadge = (action, staffName) => {
@@ -440,7 +443,7 @@ export default function ActivityLogModal({
                                                                 </span>
                                                             )}
                                                         </td>
-                                                        <td className="py-2 sm:py-2.5 px-2.5 sm:px-3.5 text-[var(--theme-text-secondary)] whitespace-nowrap">{formatActorName(log.staffName)}</td>
+                                                        <td className="py-2 sm:py-2.5 px-2.5 sm:px-3.5 text-[var(--theme-text-secondary)] whitespace-nowrap">{formatActorName(log.staffName, log.staffRole)}</td>
                                                         <td className="py-2 sm:py-2.5 px-2.5 sm:px-3.5 text-[var(--theme-text-faint)] text-[10px] sm:text-[11px] font-mono whitespace-nowrap">
                                                             {log.timestamp ? new Date(log.timestamp).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : '—'}
                                                         </td>

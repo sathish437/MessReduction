@@ -21,15 +21,19 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Maps a person's central MessReduction responsibilities to MessReduction
- * positions.
+ * Mess Reduction positions, and which one each person may work in.
  *
- * A position (a row of mr_staff_users, e.g. "deputyWarden3" = Boys Year 3
- * deputy warden) is a work queue: requests are routed to it and its history
- * stays with it. Positions are not accounts any more: nobody signs in with a
- * position's own password. People sign in with their GCESHostel staff ID and
- * act in the positions GCESOffice assigned to them; every action records the
- * person (see StaffUserDetails#getAuditName).
+ * A position (a row of mr_staff_users) is a work queue identified by its role and
+ * scope: a deputy warden queue per hostel and year, warden queues per year or for all
+ * years, one hostel office queue and one administrator queue. Requests are routed to
+ * it and its history stays with it. A position's user name is only a stored key:
+ * nothing reads meaning from it, so no position name is fixed in code.
+ *
+ * Positions are not accounts: nobody signs in with a position's password. The hostel
+ * office adds each person in GCES Office (their own staff ID and password) and gives
+ * them Mess Reduction responsibilities there; people sign in with that staff ID and
+ * act in the matching positions. Every action records the person
+ * (see StaffUserDetails#getAuditName).
  */
 @Service
 @RequiredArgsConstructor
@@ -76,6 +80,7 @@ public class StaffPositionService {
      * positions); used on every request to honour revocations made in GCES Office.
      */
     public static boolean holds(List<CentralIdentityService.Assignment> assignments, StaffUsers position) {
+        // A warden position with no year covers all years.
         if (position == null || position.getRole() == null) return false;
         for (CentralIdentityService.Assignment a : assignments) {
             Optional<Role> role = toMrRole(a.role());
@@ -90,7 +95,7 @@ public class StaffPositionService {
                 }
                 case Warden -> {
                     boolean allYears = a.year() == null || a.year() == 0;
-                    if (allYears && (position.getYear() == null || "warden".equals(position.getUserName()))) return true;
+                    if (allYears && position.getYear() == null) return true;
                     if (!allYears && a.year().equals(position.getYear())) return true;
                 }
                 case Office, ADMIN -> {
@@ -109,42 +114,18 @@ public class StaffPositionService {
         switch (role) {
             case DeputyWarden -> {
                 if (a.gender() == null || a.year() == null || a.year() < 1 || a.year() > 4) return Optional.empty();
-                Gender gender = Gender.valueOf(a.gender().toUpperCase(Locale.ROOT));
-                StaffUsers row = staffUsersRepo.findByRoleAndGenderAndYear(Role.DeputyWarden, gender, a.year())
-                        .orElseGet(() -> create("deputyWarden_" + gender.name().toLowerCase(Locale.ROOT) + "_" + a.year(),
-                                Role.DeputyWarden, gender, a.year()));
-                String hostel = gender == Gender.FEMALE ? "Girls" : "Boys";
-                return Optional.of(new Position(row, "Deputy Warden - " + hostel + " hostel, Year " + a.year()));
+                StaffUsers row = deputyQueue(Gender.valueOf(a.gender().toUpperCase(Locale.ROOT)), a.year());
+                return Optional.of(new Position(row, label(row)));
             }
             case Warden -> {
-                if (a.year() == null || a.year() == 0) {
-                    StaffUsers row = staffUsersRepo.findByUserName("warden")
-                            .filter(s -> s.getRole() == Role.Warden)
-                            .or(() -> staffUsersRepo.findByRoleAndYearIsNullOrderByUserIdAsc(Role.Warden).stream().findFirst())
-                            .orElseGet(() -> create("warden", Role.Warden, null, null));
-                    return Optional.of(new Position(row, "Warden - All years"));
-                }
-                if (a.year() < 1 || a.year() > 4) return Optional.empty();
-                // Year wardens are named warden<year>: notification routing relies on it.
-                String name = "warden" + a.year();
-                StaffUsers row = staffUsersRepo.findByUserName(name)
-                        .filter(s -> s.getRole() == Role.Warden)
-                        .orElseGet(() -> create(name, Role.Warden, null, a.year()));
-                if (row.getYear() == null) {
-                    row.setYear(a.year());
-                    row = staffUsersRepo.save(row);
-                }
-                return Optional.of(new Position(row, "Warden - Year " + a.year()));
+                Integer year = (a.year() == null || a.year() == 0) ? null : a.year();
+                if (year != null && (year < 1 || year > 4)) return Optional.empty();
+                StaffUsers row = wardenQueue(year);
+                return Optional.of(new Position(row, label(row)));
             }
-            case Office -> {
-                StaffUsers row = staffUsersRepo.findByRole(Role.Office).stream().findFirst()
-                        .orElseGet(() -> create("office", Role.Office, null, null));
-                return Optional.of(new Position(row, "Hostel Office"));
-            }
-            case ADMIN -> {
-                StaffUsers row = staffUsersRepo.findByRole(Role.ADMIN).stream().findFirst()
-                        .orElseGet(() -> create("MasterAdmin", Role.ADMIN, null, null));
-                return Optional.of(new Position(row, "Mess Reduction Administrator"));
+            case Office, ADMIN -> {
+                StaffUsers row = singleQueue(role);
+                return Optional.of(new Position(row, label(row)));
             }
             default -> {
                 return Optional.empty();
@@ -152,8 +133,66 @@ public class StaffPositionService {
         }
     }
 
+    /** What a position is, in words: "Deputy Warden - Boys hostel, Year 3". */
+    public static String label(StaffUsers p) {
+        if (p == null || p.getRole() == null) return "";
+        return switch (p.getRole()) {
+            case DeputyWarden -> "Deputy Warden - " + (p.getGender() == Gender.FEMALE ? "Girls" : "Boys") + " hostel, Year " + p.getYear();
+            case Warden -> p.getYear() == null ? "Warden - All years" : "Warden - Year " + p.getYear();
+            case Office -> "Hostel Office";
+            case ADMIN -> "Mess Reduction Administrator";
+        };
+    }
+
+    /** The role of the position with this user name, if it is a position (students are not). */
+    @Transactional(readOnly = true)
+    public Optional<Role> roleOf(String positionUserName) {
+        if (positionUserName == null || positionUserName.isBlank()) return Optional.empty();
+        return staffUsersRepo.findByUserName(positionUserName).map(StaffUsers::getRole);
+    }
+
+    /**
+     * The deputy warden queue for one hostel and year. Created the first time a request or an
+     * assignment needs it, so a request made before the office assigns anyone waits in its queue.
+     */
+    @Transactional
+    public synchronized StaffUsers deputyQueue(Gender gender, int year) {
+        return staffUsersRepo.findByRoleAndGenderAndYearOrderByUserIdAsc(Role.DeputyWarden, gender, year).stream().findFirst()
+                .orElseGet(() -> create("deputy_warden_" + gender.name().toLowerCase(Locale.ROOT) + "_year_" + year,
+                        Role.DeputyWarden, gender, year));
+    }
+
+    /** The warden queue for one year, or for all years when [year] is null. */
+    @Transactional
+    public synchronized StaffUsers wardenQueue(Integer year) {
+        List<StaffUsers> rows = year == null
+                ? staffUsersRepo.findByRoleAndYearIsNullOrderByUserIdAsc(Role.Warden)
+                : staffUsersRepo.findByRoleAndYearOrderByUserIdAsc(Role.Warden, year);
+        if (!rows.isEmpty()) return rows.get(0);
+        return create(year == null ? "warden_all_years" : "warden_year_" + year, Role.Warden, null, year);
+    }
+
+    /** Warden queues that cover a year: that year's and the all-years one. */
+    @Transactional(readOnly = true)
+    public List<StaffUsers> wardensCovering(Integer year) {
+        return staffUsersRepo.findByRole(Role.Warden).stream()
+                .filter(w -> w.getYear() == null || w.getYear().equals(year))
+                .toList();
+    }
+
+    /** The hostel office queue or the administrator queue (one each). */
+    @Transactional
+    public synchronized StaffUsers singleQueue(Role role) {
+        return staffUsersRepo.findByRole(role).stream()
+                .min(java.util.Comparator.comparing(StaffUsers::getUserId))
+                .orElseGet(() -> create(role == Role.Office ? "hostel_office" : "mess_reduction_admin", role, null, null));
+    }
+
     /** Creates a position. Its password is random and never disclosed: positions cannot be signed in to directly. */
-    private StaffUsers create(String username, Role role, Gender gender, Integer year) {
+    private StaffUsers create(String key, Role role, Gender gender, Integer year) {
+        // The key only has to be unique; an older row may already use it for something else.
+        String username = key;
+        for (int n = 2; staffUsersRepo.existsByUserName(username); n++) username = key + "_" + n;
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         StaffUsers staff = new StaffUsers();

@@ -1,12 +1,10 @@
 package com.hostel.MessReduction.Controller;
 
-import com.hostel.MessReduction.DTO.ReqDTO.HostelVerifyReqDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.SsoExchangeReqDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.StaffSsoExchangeReqDTO;
 import com.hostel.MessReduction.DTO.ResDTO.StaffLoginResDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.StudentLoginReqDTO;
 import com.hostel.MessReduction.DTO.ResDTO.AuthResponseDTO;
-import com.hostel.MessReduction.DTO.ResDTO.HostelVerifyResDTO;
 import com.hostel.MessReduction.Service.HostelSsoService;
 import com.hostel.MessReduction.Service.StudentAuthService;
 import com.hostel.MessReduction.Service.StudentVerificationService;
@@ -39,13 +37,6 @@ public class AuthController {
     @Operation(summary = "Student login with email and date of birth")
     public ResponseEntity<AuthResponseDTO> login(@Valid @RequestBody StudentLoginReqDTO loginRequest) {
         AuthResponseDTO response = studentAuthService.login(loginRequest);
-        return ResponseEntity.ok(response);
-    }
-
-    @PostMapping("/verify-hostel")
-    @Operation(summary = "Verify hostel student credentials before registration")
-    public ResponseEntity<HostelVerifyResDTO> verifyHostel(@Valid @RequestBody HostelVerifyReqDTO verifyRequest) {
-        HostelVerifyResDTO response = studentVerificationService.verifyHostelCredentials(verifyRequest);
         return ResponseEntity.ok(response);
     }
 

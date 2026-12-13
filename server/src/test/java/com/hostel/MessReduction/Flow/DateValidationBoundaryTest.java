@@ -87,8 +87,8 @@ public class DateValidationBoundaryTest {
         deputyWarden.setYear(2);
 
         lenient().when(studentDetailsRepo.findById(101L)).thenReturn(Optional.of(student));
-        lenient().when(staffUsersRepo.findByRoleAndGenderAndYear(Role.DeputyWarden, Gender.MALE, 2))
-                .thenReturn(Optional.of(deputyWarden));
+        lenient().when(staffUsersRepo.findByRoleAndGenderAndYearOrderByUserIdAsc(Role.DeputyWarden, Gender.MALE, 2))
+                .thenReturn(java.util.List.of(deputyWarden));
         lenient().when(reductionFormRepo.findByStudentDetailsStudentIdAndIsActiveTrue(101L))
                 .thenReturn(Collections.emptyList());
     }
@@ -96,7 +96,7 @@ public class DateValidationBoundaryTest {
     private ReductionFormReqDTO createBaseDTO() {
         ReductionFormReqDTO dto = new ReductionFormReqDTO();
         dto.setYear(2);
-        dto.setRoomNo(202L);
+        dto.setRoomNo("202");
         dto.setLeaveTime(LocalTime.of(9, 0));
         dto.setArrivalTime(LocalTime.of(18, 0));
         dto.setReason("Date Validation Boundary Verification");

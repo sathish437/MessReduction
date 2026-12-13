@@ -1,6 +1,7 @@
 package com.hostel.MessReduction.Service;
 
 import com.hostel.MessReduction.DTO.ResDTO.NotificationEventDTO;
+import com.hostel.MessReduction.Entity.Role;
 import com.hostel.MessReduction.Entity.StaffUsers;
 import com.hostel.MessReduction.Repo.StaffUsersRepo;
 import lombok.extern.slf4j.Slf4j;
@@ -25,7 +26,7 @@ public class SseNotificationService {
 
     private final StaffUsersRepo staffUsersRepo;
 
-    // Active emitters keyed by Deputy Warden username (e.g. "deputyWarden4")
+    // Active emitters keyed by Deputy Warden username (the position the session works in)
     private final ConcurrentHashMap<String, CopyOnWriteArrayList<SseEmitter>> userEmitters = new ConcurrentHashMap<>();
 
     // Active emitters keyed by Deputy Warden userId string (e.g. "4") for dual-lookup support
@@ -216,11 +217,12 @@ public class SseNotificationService {
         }
 
         // Also notify connected Warden for this submission
-        List<SseEmitter> byWarden = userEmitters.get("warden");
-        if (byWarden != null) targetEmitters.addAll(byWarden);
-        if (yearOfStudy != null) {
-            List<SseEmitter> byYearWarden = userEmitters.get("warden" + yearOfStudy);
-            if (byYearWarden != null) targetEmitters.addAll(byYearWarden);
+        // Wardens are found by role and year scope, never by position name.
+        for (StaffUsers warden : staffUsersRepo.findByRole(Role.Warden)) {
+            if (warden.getYear() == null || Objects.equals(warden.getYear(), yearOfStudy)) {
+                List<SseEmitter> byWarden = userEmitters.get(warden.getUserName());
+                if (byWarden != null) targetEmitters.addAll(byWarden);
+            }
         }
 
         if (targetEmitters.isEmpty()) {

@@ -35,7 +35,7 @@ public class ReductionFormResDTO {
     @NotNull
     private String department;
     @NotNull
-    private Long roomNo;
+    private String roomNo;
     @NotBlank
     private String assignedDeputyWarden;
     @NotNull

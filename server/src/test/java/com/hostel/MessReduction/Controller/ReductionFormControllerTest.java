@@ -46,6 +46,9 @@ class ReductionFormControllerTest {
     @Mock
     private ExtraSubmissionService extraSubmissionService;
 
+    @Mock
+    private com.hostel.MessReduction.Service.HostelPlacementService hostelPlacementService;
+
     @InjectMocks
     private ReductionFormController reductionFormController;
     private UsernamePasswordAuthenticationToken auth;
@@ -75,6 +78,7 @@ class ReductionFormControllerTest {
         student.setStudentId(101L);
         student.setRegisterNo("830121104001");
         CustomUserDetails userDetails = new CustomUserDetails(student);
+        userDetails.setCentralUserId("830121104001");
         auth = new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
         SecurityContextHolder.getContext().setAuthentication(auth);
     }
@@ -93,7 +97,7 @@ class ReductionFormControllerTest {
     void testStudentSubmitForm_Success() throws Exception {
         ReductionFormReqDTO req = new ReductionFormReqDTO();
         req.setYear(2);
-        req.setRoomNo(205L);
+        req.setRoomNo("205");
         req.setLeaveDate(LocalDate.now().plusDays(1));
         req.setLeaveTime(LocalTime.of(9, 0));
         req.setArrivalDate(LocalDate.now().plusDays(4));
@@ -103,7 +107,7 @@ class ReductionFormControllerTest {
         ReductionFormResDTO res = new ReductionFormResDTO();
         res.setFormId(501L);
         res.setYear(2);
-        res.setRoomNo(205L);
+        res.setRoomNo("205");
         res.setCurrentStatus(FormStatus.PendingDeputyWarden);
 
         when(reductionFormService.formSubmit(any(ReductionFormReqDTO.class), eq(101L))).thenReturn(res);
@@ -114,6 +118,30 @@ class ReductionFormControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.formId").value(501))
                 .andExpect(jsonPath("$.currentStatus").value("PendingDeputyWarden"));
+
+        // Year and room are taken from the hostel records before the request is saved.
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(hostelPlacementService, reductionFormService);
+        order.verify(hostelPlacementService).applyTo(any(ReductionFormReqDTO.class), eq("830121104001"));
+        order.verify(reductionFormService).formSubmit(any(ReductionFormReqDTO.class), eq(101L));
+    }
+
+    @Test
+    @DisplayName("A student with no room on record cannot submit")
+    void testStudentSubmitForm_NoRoomOnRecord() throws Exception {
+        ReductionFormReqDTO req = new ReductionFormReqDTO();
+        req.setLeaveDate(LocalDate.now().plusDays(1));
+        req.setLeaveTime(LocalTime.of(9, 0));
+        req.setArrivalDate(LocalDate.now().plusDays(4));
+        req.setArrivalTime(LocalTime.of(18, 0));
+        req.setReason("Symposium");
+        org.mockito.Mockito.doThrow(new com.hostel.MessReduction.CustomException.BadRequestException("Your room is not on record."))
+                .when(hostelPlacementService).applyTo(any(ReductionFormReqDTO.class), eq("830121104001"));
+
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () ->
+                mockMvc.perform(post("/api/student-form/StudentForm/101").principal(auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req))));
+        verify(reductionFormService, org.mockito.Mockito.never()).formSubmit(any(), any());
     }
 
     @Test
@@ -145,7 +173,7 @@ class ReductionFormControllerTest {
     void testResubmitStudentForm() throws Exception {
         ReductionFormReqDTO req = new ReductionFormReqDTO();
         req.setYear(2);
-        req.setRoomNo(205L);
+        req.setRoomNo("205");
         req.setLeaveDate(LocalDate.now().plusDays(2));
         req.setLeaveTime(LocalTime.of(9, 0));
         req.setArrivalDate(LocalDate.now().plusDays(5));

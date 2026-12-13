@@ -4,7 +4,9 @@ import com.hostel.MessReduction.DTO.ReqDTO.StaffUsersReqDTO;
 import com.hostel.MessReduction.DTO.ResDTO.StaffLoginResDTO;
 import com.hostel.MessReduction.DTO.ResDTO.StaffValidateResDTO;
 import com.hostel.MessReduction.Entity.Role;
+import com.hostel.MessReduction.Repo.StaffUsersRepo;
 import com.hostel.MessReduction.Service.StaffAuthService;
+import com.hostel.MessReduction.Service.StaffPositionService;
 import com.hostel.MessReduction.security.StaffUserDetails;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 public class StaffAuthController {
 
     private final StaffAuthService staffAuthService;
+    private final StaffUsersRepo staffUsersRepo;
 
     @PostMapping("/login")
     public ResponseEntity<StaffLoginResDTO> login(@Valid @RequestBody StaffUsersReqDTO loginReqDTO) {
@@ -66,6 +69,12 @@ public class StaffAuthController {
             response.setStaffId(sud.getActorId());
             response.setName(sud.getActorName());
         }
+        // Scope of the position comes from its stored row, never from its name.
+        staffUsersRepo.findByUserName(username).ifPresent(row -> {
+            response.setPositionLabel(StaffPositionService.label(row));
+            response.setGender(row.getGender() == null ? null : row.getGender().name());
+            response.setYear(row.getYear());
+        });
         return ResponseEntity.ok(response);
     }
 }

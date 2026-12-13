@@ -300,4 +300,16 @@ public class BulkOperationsDeepFlowTest {
         assertThrows(RuntimeException.class, () -> reductionFormService.recordOfficeVerification(9L,
                 new com.hostel.MessReduction.DTO.ReqDTO.OfficeVerificationReqDTO(), "officeUser"));
     }
+
+    @Test
+    @DisplayName("A warden assigned to year 2 asking for year 4 still gets only year 2")
+    void wardenListIsPinnedToTheirYear() {
+        when(reductionFormRepo.findByCurrentStatusAndYearAndIsActiveTrue(FormStatus.PendingWarden, 2))
+                .thenReturn(List.of());
+
+        reductionFormService.wardenPendingStatus("warden2", null, 4);
+
+        verify(reductionFormRepo).findByCurrentStatusAndYearAndIsActiveTrue(FormStatus.PendingWarden, 2);
+        verify(reductionFormRepo, never()).findByCurrentStatusAndYearAndIsActiveTrue(FormStatus.PendingWarden, 4);
+    }
 }

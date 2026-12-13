@@ -86,8 +86,8 @@ public class AutoAcceptWorkflowTest {
         deputyWarden.setYear(2);
 
         lenient().when(studentDetailsRepo.findById(101L)).thenReturn(Optional.of(student));
-        lenient().when(staffUsersRepo.findByRoleAndGenderAndYear(Role.DeputyWarden, Gender.MALE, 2))
-                .thenReturn(Optional.of(deputyWarden));
+        lenient().when(staffUsersRepo.findByRoleAndGenderAndYearOrderByUserIdAsc(Role.DeputyWarden, Gender.MALE, 2))
+                .thenReturn(java.util.List.of(deputyWarden));
         lenient().when(reductionFormRepo.findByStudentDetailsStudentIdAndIsActiveTrue(101L))
                 .thenReturn(Collections.emptyList());
     }
@@ -95,7 +95,7 @@ public class AutoAcceptWorkflowTest {
     private ReductionFormReqDTO createValidReq() {
         ReductionFormReqDTO req = new ReductionFormReqDTO();
         req.setYear(2);
-        req.setRoomNo(205L);
+        req.setRoomNo("205");
         req.setLeaveDate(LocalDate.now().plusDays(2));
         req.setLeaveTime(LocalTime.of(9, 0));
         req.setArrivalDate(LocalDate.now().plusDays(7));

@@ -109,7 +109,7 @@ function CurrentRequest({ form, tracking, onTrack, onEdit, onNew, onDelete, busy
           <Notice tone={form.officeVerified ? "info" : "warning"} icon={Info}>
             {form.officeVerified
               ? "The hostel office has checked your visit and receipt. Your request is waiting for its final approval."
-              : "Visit the hostel office in person with your latest mess bill payment receipt. The office gives its final approval only after checking it."}
+              : "Visit the hostel office in person with your latest mess bill payment receipt. The office gives its final approval only after checking it. If your mess reduction falls during your examinations, also bring your hall ticket."}
           </Notice>
         </div>
       )}
@@ -370,7 +370,10 @@ export default function MessReductionPage() {
   const limitReached = limits?.limitReached ?? used >= totalAllowed;
 
   /** Why a new request cannot be started right now, or null. */
-  const blocker = editing
+  const hostelBlocked = student?.hostel?.blockedReason;
+  const blocker = hostelBlocked
+    ? { title: "Your hostel details are incomplete", text: hostelBlocked }
+    : editing
     ? null
     : inProgress
       ? { title: "You already have a request in review", text: "Wait for a decision, or delete the current request to submit a different one." }
@@ -394,9 +397,7 @@ export default function MessReductionPage() {
   };
 
   const initialValues = useMemo(() => {
-    if (editing) return formFromRequest(editing);
-    // Year and room carry over from the latest request; everything else starts empty.
-    return forms[0] ? formFromRequest(forms[0], { schedule: false }) : { ...EMPTY_FORM };
+    return editing ? formFromRequest(editing) : { ...EMPTY_FORM };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, formSeed]);
 
@@ -612,7 +613,7 @@ export default function MessReductionPage() {
                       </EmptyState>
                     </div>
                   )}
-                  {blocker && limitReached && !inProgress && !nextEligible && (
+                  {blocker && !hostelBlocked && limitReached && !inProgress && !nextEligible && (
                     <Notice tone="warning" icon={CircleAlert} title={blocker.title}>
                       {blocker.text}
                     </Notice>
@@ -647,7 +648,7 @@ export default function MessReductionPage() {
                     icon={Clock3}
                     title={blocker.title}
                     action={
-                      limitReached && !inProgress && !nextEligible && !todayExtra ? (
+                      !hostelBlocked && limitReached && !inProgress && !nextEligible && !todayExtra ? (
                         <Button onClick={() => setExtraOpen(true)}>Request an extra submission</Button>
                       ) : (
                         <Button onClick={() => setTab("home")}>Back to home</Button>
@@ -662,6 +663,7 @@ export default function MessReductionPage() {
                   <RequestForm
                     key={`${editing?.formId || "new"}-${formSeed}`}
                     initial={initialValues}
+                    hostel={student?.hostel}
                     editing={!!editing}
                     submitting={submitting}
                     serverError={submitError}

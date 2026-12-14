@@ -46,9 +46,30 @@ export const getStaffAuth = () => {
 };
 
 /**
- * username = the Mess Reduction position the session works in (e.g. deputyWarden3);
- * person = { staffId, name, positionLabel, positions } of the signed-in GCES Hostel staff member.
+ * username = the Mess Reduction position the session works in. It is a stored key only:
+ * never read meaning from it. Its scope is in person.gender / person.year.
+ * person = { staffId, name, positionLabel, positions, gender, year } of the signed-in staff member.
  */
+/** The person and position details a staff login or SSO response carries. */
+export const staffPersonFrom = (data) => ({
+  staffId: data.staffId,
+  name: data.name,
+  positionLabel: data.positionLabel,
+  positions: data.positions,
+  gender: data.gender ?? null,
+  year: data.year ?? null,
+});
+
+/** Scope of the current position ({ gender, year }), as the server stored it. */
+export const getStaffScope = () => {
+  try {
+    const d = JSON.parse(localStorage.getItem('staff_data') || '{}') || {};
+    return { gender: d.gender ?? null, year: d.year ?? null, positionLabel: d.positionLabel ?? null };
+  } catch {
+    return { gender: null, year: null, positionLabel: null };
+  }
+};
+
 export const setStaffAuth = (token, username, role, person = {}) => {
   // Set cookies for legacy/backend API compatibility
   setCookie('staffToken', token, 7);
@@ -88,6 +109,20 @@ export const validateStaff = async () => {
   try {
     // Call dedicated auth validation endpoint only
     const response = await apiClient.get('/api/staff/validate');
+    // Keep the stored position scope in step with the server (it is never derived from names).
+    try {
+      const stored = JSON.parse(localStorage.getItem('staff_data') || '{}') || {};
+      if (stored.username === response.data.username) {
+        localStorage.setItem('staff_data', JSON.stringify({
+          ...stored,
+          positionLabel: response.data.positionLabel ?? stored.positionLabel,
+          gender: response.data.gender ?? null,
+          year: response.data.year ?? null,
+        }));
+      }
+    } catch {
+      // Stored data is unreadable: the next sign-in rewrites it.
+    }
     return {
       valid: true,
       username: response.data.username,
@@ -159,12 +194,7 @@ export const exchangeStaffSsoCode = async (code, position) => {
   if (!data?.token) {
     throw new Error('Invalid SSO response from server.');
   }
-  setStaffAuth(data.token, data.username, data.role, {
-    staffId: data.staffId,
-    name: data.name,
-    positionLabel: data.positionLabel,
-    positions: data.positions,
-  });
+  setStaffAuth(data.token, data.username, data.role, staffPersonFrom(data));
   return data;
 };
 

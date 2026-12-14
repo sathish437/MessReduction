@@ -441,6 +441,7 @@ export default function ReviewWorkspace({ role }) {
         onApprove={approveOpen}
         onReject={() => openRequest && setRejectTarget({ ids: [openRequest.id], name: openRequest.name })}
         busy={busyOpen}
+        onUpdated={q.updateRequest}
         position={openIndex >= 0 ? { index: openIndex, total: rows.length } : null}
         onStep={(d) => {
           const next = rows[openIndex + d];

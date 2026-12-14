@@ -267,18 +267,18 @@ public class ReminderNotificationService {
                 return Collections.singletonList(deputyUsername);
             }
             if (form.getStudentDetails() != null && form.getStudentDetails().getGender() != null && form.getYear() != null) {
-                Optional<StaffUsers> dwOpt = staffUsersRepo.findByRoleAndGenderAndYear(Role.DeputyWarden, form.getStudentDetails().getGender(), form.getYear());
-                if (dwOpt.isPresent()) {
-                    return Collections.singletonList(dwOpt.get().getUserName());
+                List<StaffUsers> queues = staffUsersRepo.findByRoleAndGenderAndYearOrderByUserIdAsc(
+                        Role.DeputyWarden, form.getStudentDetails().getGender(), form.getYear());
+                if (!queues.isEmpty()) {
+                    return Collections.singletonList(queues.get(0).getUserName());
                 }
             }
         } else if (form.getCurrentStatus() == FormStatus.PendingWarden) {
             List<String> recipients = new ArrayList<>();
             List<StaffUsers> wardens = staffUsersRepo.findByRole(Role.Warden);
             for (StaffUsers warden : wardens) {
-                if ("warden".equalsIgnoreCase(warden.getUserName())
-                        || (form.getYear() != null && ("warden" + form.getYear()).equalsIgnoreCase(warden.getUserName()))
-                        || (warden.getYear() != null && Objects.equals(warden.getYear(), form.getYear()))) {
+                // A warden position with no year covers every year; otherwise it covers its own year.
+                if (warden.getYear() == null || Objects.equals(warden.getYear(), form.getYear())) {
                     recipients.add(warden.getUserName());
                 }
             }
@@ -301,19 +301,9 @@ public class ReminderNotificationService {
         if (recipient.contains("@")) {
             return "/student-dashboard";
         }
-        if ("warden".equalsIgnoreCase(recipient) || recipient.startsWith("warden")) {
-            return "/warden";
-        }
-        if ("office".equalsIgnoreCase(recipient)) {
-            return "/office";
-        }
-        if (recipient.startsWith("deputy")) {
-            if (forms != null && forms.size() == 1 && forms.get(0).getFormId() != null) {
-                return "/deputy/request/" + forms.get(0).getFormId();
-            }
-            return "/deputy";
-        }
-        return "/student-dashboard";
+        Role role = staffUsersRepo.findByUserName(recipient).map(StaffUsers::getRole).orElse(null);
+        Long singleFormId = forms != null && forms.size() == 1 ? forms.get(0).getFormId() : null;
+        return NotificationService.redirectFor(role, singleFormId);
     }
 }
 

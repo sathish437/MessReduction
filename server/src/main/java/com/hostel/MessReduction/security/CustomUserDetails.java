@@ -1,7 +1,6 @@
 package com.hostel.MessReduction.security;
 
 import com.hostel.MessReduction.Entity.StudentDetails;
-import lombok.AllArgsConstructor;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -9,10 +8,23 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.util.Collection;
 import java.util.Collections;
 
-@AllArgsConstructor
 public class CustomUserDetails implements UserDetails {
 
-    private StudentDetails student;
+    private final StudentDetails student;
+    /** The student's GCES Hostel account (users.id), from the session; set by JwtFilter. */
+    private String centralUserId;
+
+    public CustomUserDetails(StudentDetails student) {
+        this.student = student;
+    }
+
+    public String getCentralUserId() {
+        return centralUserId;
+    }
+
+    public void setCentralUserId(String centralUserId) {
+        this.centralUserId = centralUserId;
+    }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {

@@ -2,6 +2,7 @@ import { ArrowRight, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Sheet } from "../ui/Dialog";
 import { Button, KeyValue, StatusPill, Notice } from "../ui/kit";
 import StatusTimeline from "../ui/StatusTimeline";
+import OfficeVerification from "./OfficeVerification";
 import { daysBetween, formatDate, formatDateTime, formatTime, genderLabel, yearLabel, isPending } from "../lib/requests";
 
 function Section({ title, children }) {
@@ -27,10 +28,13 @@ function DatePoint({ label, date, time }) {
  * Full request details with the decision for the current role.
  * position: { index, total } within the filtered queue, for previous/next navigation.
  */
-export default function RequestSheet({ request, role, open, onClose, onApprove, onReject, busy, position, onStep }) {
+export default function RequestSheet({ request, role, open, onClose, onApprove, onReject, busy, position, onStep, onUpdated }) {
   const r = request;
   const days = r ? daysBetween(r.leaveDate, r.arrivalDate) : null;
   const actionable = r && isPending(r.currentStatus) && r.currentStatus === role.pendingStatus;
+  // The hostel office approves only after recording the student's in-person verification.
+  const needsVerification = actionable && role.key === "office";
+  const blocked = needsVerification && !r.officeVerified;
 
   return (
     <Sheet
@@ -58,12 +62,14 @@ export default function RequestSheet({ request, role, open, onClose, onApprove, 
       footer={
         r && actionable ? (
           <div className="flex flex-col gap-2">
-            <p className="hidden text-[12.5px] text-[var(--theme-text-faint)] sm:block">{role.approveHint}</p>
+            <p className={`text-[12.5px] text-[var(--theme-text-faint)] ${blocked ? "" : "hidden sm:block"}`}>
+              {blocked ? "Record the in-person verification above before confirming." : role.approveHint}
+            </p>
             <div className="flex gap-2">
               <Button variant="danger-outline" icon={X} onClick={onReject} disabled={busy} className="flex-1 sm:flex-none">
                 Reject
               </Button>
-              <Button variant="primary" icon={role.nextStage ? ArrowRight : Check} onClick={onApprove} loading={busy} className="flex-1">
+              <Button variant="primary" icon={role.nextStage ? ArrowRight : Check} onClick={onApprove} loading={busy} disabled={blocked} className="flex-1">
                 {role.approveLabel}
               </Button>
             </div>
@@ -80,6 +86,19 @@ export default function RequestSheet({ request, role, open, onClose, onApprove, 
             )}
             {r.submittedAt && <span className="text-[12.5px] text-[var(--theme-text-faint)]">Submitted {formatDateTime(r.submittedAt)}</span>}
           </div>
+
+          {needsVerification && (
+            <Section title="In-person verification">
+              <OfficeVerification request={r} onSaved={onUpdated} />
+            </Section>
+          )}
+          {!needsVerification && r.verifiedBy && (
+            <Section title="In-person verification">
+              <p className="text-[13.5px] text-[var(--theme-text-secondary)]">
+                Verified by {r.verifiedBy}{r.receiptNumber ? `, receipt ${r.receiptNumber}` : ""}{r.verificationNote ? `. ${r.verificationNote}` : ""}
+              </p>
+            </Section>
+          )}
 
           <Section title="Leave period">
             <div className="flex items-stretch gap-3 rounded-[var(--radius-lg)] border border-[var(--theme-border)] bg-[var(--theme-card-muted)] p-4">

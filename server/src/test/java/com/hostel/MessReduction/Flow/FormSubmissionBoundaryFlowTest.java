@@ -88,15 +88,15 @@ public class FormSubmissionBoundaryFlowTest {
         deputyWarden.setYear(2);
 
         lenient().when(studentDetailsRepo.findById(101L)).thenReturn(Optional.of(student));
-        lenient().when(staffUsersRepo.findByRoleAndGenderAndYear(Role.DeputyWarden, Gender.MALE, 2))
-                .thenReturn(Optional.of(deputyWarden));
+        lenient().when(staffUsersRepo.findByRoleAndGenderAndYearOrderByUserIdAsc(Role.DeputyWarden, Gender.MALE, 2))
+                .thenReturn(java.util.List.of(deputyWarden));
         lenient().when(autoAcceptSettingsRepo.findByUsername(anyString())).thenReturn(Optional.empty());
     }
 
     private ReductionFormReqDTO createValidReq(int plusDaysLeave, int plusDaysArrival) {
         ReductionFormReqDTO req = new ReductionFormReqDTO();
         req.setYear(2);
-        req.setRoomNo(205L);
+        req.setRoomNo("205");
         req.setLeaveDate(LocalDate.now().plusDays(plusDaysLeave));
         req.setLeaveTime(LocalTime.of(9, 0));
         req.setArrivalDate(LocalDate.now().plusDays(plusDaysArrival));
@@ -177,7 +177,7 @@ public class FormSubmissionBoundaryFlowTest {
     void testPastLeaveDate_Rejected() {
         ReductionFormReqDTO req = new ReductionFormReqDTO();
         req.setYear(2);
-        req.setRoomNo(205L);
+        req.setRoomNo("205");
         req.setLeaveDate(LocalDate.now().minusDays(1)); // Yesterday
         req.setLeaveTime(LocalTime.of(9, 0));
         req.setArrivalDate(LocalDate.now().plusDays(5));

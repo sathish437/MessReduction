@@ -162,21 +162,29 @@ public class TestDataInitializer implements CommandLineRunner {
     }
 
     private void seedDeputyWarden4Forms() {
+        // The boys hostel, year 4 deputy warden queue, found by its role and scope.
+        String queue = staffUsersRepo.findByRoleAndGenderAndYearOrderByUserIdAsc(
+                        com.hostel.MessReduction.Entity.Role.DeputyWarden, com.hostel.MessReduction.Entity.Gender.MALE, 4)
+                .stream().findFirst().map(com.hostel.MessReduction.Entity.StaffUsers::getUserName).orElse(null);
+        if (queue == null) {
+            logger.info("No boys hostel year 4 deputy warden position yet; skipping test forms.");
+            return;
+        }
         long existingCount = reductionFormRepo.countByCurrentStatusAndAssignedDeputyWardenAndIsActiveTrue(
-                FormStatus.PendingDeputyWarden, "deputyWarden4");
+                FormStatus.PendingDeputyWarden, queue);
         if (existingCount >= 100) {
-            logger.info("Deputy Warden 'deputyWarden4' already has {} pending requests (>= 100). Skipping.", existingCount);
+            logger.info("Deputy warden queue {} already has {} pending requests (>= 100). Skipping.", queue, existingCount);
             return;
         }
 
         List<StudentDetails> students = studentDetailsRepo.findAll();
         if (students.isEmpty()) {
-            logger.warn("No students found in DB to associate with deputyWarden4 reduction forms.");
+            logger.warn("No students found in DB to associate with test reduction forms.");
             return;
         }
 
         long toCreate = 100 - existingCount;
-        logger.info("Seeding {} pending reduction forms assigned to 'deputyWarden4'...", toCreate);
+        logger.info("Seeding {} pending reduction forms assigned to {}...", toCreate, queue);
 
         List<ReductionForm> forms = new ArrayList<>();
         LocalDate baseLeave = com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate().plusDays(2);
@@ -187,7 +195,7 @@ public class TestDataInitializer implements CommandLineRunner {
             ReductionForm form = new ReductionForm();
             form.setStudentDetails(student);
             form.setYear(4);
-            form.setRoomNo(100L + (i % 50));
+            form.setRoomNo(String.valueOf(100 + (i % 50)));
             form.setLeaveDate(baseLeave.plusDays(i % 5));
             form.setLeaveTime(LocalTime.of(8, 0, 0));
             form.setArrivalDate(baseLeave.plusDays((i % 5) + 3));
@@ -196,7 +204,7 @@ public class TestDataInitializer implements CommandLineRunner {
             form.setTotalHolidays(3L);
             form.setReason("Testing mess reduction bulk approval/rejection for Deputy Warden 4");
             form.setCurrentStatus(FormStatus.PendingDeputyWarden);
-            form.setAssignedDeputyWarden("deputyWarden4");
+            form.setAssignedDeputyWarden(queue);
             form.setActive(true);
 
             forms.add(form);

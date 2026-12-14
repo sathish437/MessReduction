@@ -203,8 +203,8 @@ public class BulkOperationsDeepFlowTest {
         officeUser.setRole(Role.Office);
         lenient().when(staffUsersRepo.findByUserName("officeUser")).thenReturn(Optional.of(officeUser));
 
-        ReductionForm f1 = createForm(1L, FormStatus.PendingOffice, 2, "deputyWarden2");
-        ReductionForm f2 = createForm(2L, FormStatus.PendingOffice, 3, "deputyWarden3");
+        ReductionForm f1 = verified(createForm(1L, FormStatus.PendingOffice, 2, "deputyWarden2"));
+        ReductionForm f2 = verified(createForm(2L, FormStatus.PendingOffice, 3, "deputyWarden3"));
 
         when(reductionFormRepo.findByFormIdIn(List.of(1L, 2L))).thenReturn(List.of(f1, f2));
         when(reductionFormRepo.bulkUpdateOfficeStatus(List.of(1L, 2L), FormStatus.PendingOffice, FormStatus.Approved))
@@ -216,5 +216,100 @@ public class BulkOperationsDeepFlowTest {
         verify(reductionFormHistoryRepo, times(1)).saveAll(anyList());
         verify(activityLogService, times(1)).createLogs(anyList());
         verify(notificationService, times(1)).createNotificationsBatch(anyList());
+    }
+
+    private static ReductionForm verified(ReductionForm f) {
+        f.setOfficeVisitConfirmed(true);
+        f.setDuesCleared(true);
+        f.setReceiptVerified(true);
+        f.setReceiptNumber("R-1001");
+        return f;
+    }
+
+    private void officeUser() {
+        StaffUsers officeUser = new StaffUsers();
+        officeUser.setUserId(30L);
+        officeUser.setUserName("officeUser");
+        officeUser.setRole(Role.Office);
+        lenient().when(staffUsersRepo.findByUserName("officeUser")).thenReturn(Optional.of(officeUser));
+    }
+
+    @Test
+    @DisplayName("Office bulk approval refuses the whole selection while a request has no in-person verification")
+    void testBulkApproval_Office_RefusedWithoutVerification() {
+        officeUser();
+        ReductionForm f1 = verified(createForm(1L, FormStatus.PendingOffice, 2, "deputyWarden2"));
+        ReductionForm f2 = createForm(2L, FormStatus.PendingOffice, 3, "deputyWarden3");
+        f2.setOfficeVisitConfirmed(true);
+        f2.setDuesCleared(true); // receipt not yet checked
+        when(reductionFormRepo.findByFormIdIn(List.of(1L, 2L))).thenReturn(List.of(f1, f2));
+
+        BadRequestException ex = assertThrows(BadRequestException.class,
+                () -> reductionFormService.updateOfficePendingBulkStatus(List.of(1L, 2L), "Approve", "officeUser"));
+        assertTrue(ex.getMessage().contains("#2"));
+        verify(reductionFormRepo, never()).bulkUpdateOfficeStatus(anyList(), any(), any());
+        verify(notificationService, never()).createNotificationsBatch(anyList());
+    }
+
+    @Test
+    @DisplayName("Office single approval needs the in-person verification")
+    void testSingleApproval_Office_NeedsVerification() {
+        officeUser();
+        ReductionForm f = createForm(7L, FormStatus.PendingOffice, 2, "deputyWarden2");
+        when(reductionFormRepo.findById(7L)).thenReturn(Optional.of(f));
+
+        assertThrows(BadRequestException.class, () -> reductionFormService.updateOfficePendingStatus(7L, "Approve", "officeUser"));
+        assertEquals(FormStatus.PendingOffice, f.getCurrentStatus());
+        verify(reductionFormRepo, never()).save(any());
+
+        verified(f);
+        reductionFormService.updateOfficePendingStatus(7L, "Approve", "officeUser");
+        assertEquals(FormStatus.Approved, f.getCurrentStatus());
+    }
+
+    @Test
+    @DisplayName("Recording the verification keeps the officer, needs a receipt number and is in the history")
+    void testRecordOfficeVerification() {
+        officeUser();
+        ReductionForm f = createForm(8L, FormStatus.PendingOffice, 2, "deputyWarden2");
+        when(reductionFormRepo.findByIdForUpdate(8L)).thenReturn(Optional.of(f));
+
+        com.hostel.MessReduction.DTO.ReqDTO.OfficeVerificationReqDTO req = new com.hostel.MessReduction.DTO.ReqDTO.OfficeVerificationReqDTO();
+        req.setVisitedInPerson(true);
+        req.setDuesCleared(true);
+        req.setReceiptVerified(true);
+        assertThrows(BadRequestException.class, () -> reductionFormService.recordOfficeVerification(8L, req, "officeUser"));
+        assertFalse(f.isOfficeVerified());
+
+        req.setReceiptNumber(" R-2044 ");
+        reductionFormService.recordOfficeVerification(8L, req, "officeUser");
+        assertTrue(f.isOfficeVerified());
+        assertEquals("R-2044", f.getReceiptNumber());
+        assertNotNull(f.getVerifiedBy());
+        assertNotNull(f.getVerifiedAt());
+        verify(reductionFormHistoryRepo).save(argThat(h -> "Office verification recorded".equals(h.getEventType())
+                && h.getComment().contains("Receipt checked: yes (R-2044)")));
+    }
+
+    @Test
+    @DisplayName("Only a request waiting for the office can be verified")
+    void testRecordOfficeVerification_WrongStage() {
+        officeUser();
+        ReductionForm f = createForm(9L, FormStatus.PendingWarden, 2, "deputyWarden2");
+        when(reductionFormRepo.findByIdForUpdate(9L)).thenReturn(Optional.of(f));
+        assertThrows(RuntimeException.class, () -> reductionFormService.recordOfficeVerification(9L,
+                new com.hostel.MessReduction.DTO.ReqDTO.OfficeVerificationReqDTO(), "officeUser"));
+    }
+
+    @Test
+    @DisplayName("A warden assigned to year 2 asking for year 4 still gets only year 2")
+    void wardenListIsPinnedToTheirYear() {
+        when(reductionFormRepo.findByCurrentStatusAndYearAndIsActiveTrue(FormStatus.PendingWarden, 2))
+                .thenReturn(List.of());
+
+        reductionFormService.wardenPendingStatus("warden2", null, 4);
+
+        verify(reductionFormRepo).findByCurrentStatusAndYearAndIsActiveTrue(FormStatus.PendingWarden, 2);
+        verify(reductionFormRepo, never()).findByCurrentStatusAndYearAndIsActiveTrue(FormStatus.PendingWarden, 4);
     }
 }

@@ -37,7 +37,46 @@ public class NotificationService {
     private final FirebaseNotificationService firebaseNotificationService;
     private final Executor pushNotificationExecutor;
     private final com.hostel.MessReduction.Repo.ReductionFormRepo reductionFormRepo;
+    private final HostelInboxNotifier hostelInboxNotifier;
     private final ConcurrentHashMap<String, Long> notificationLocks = new ConcurrentHashMap<>();
+    private CentralIdentityService centralIdentityService;
+
+    /** Present when the central identity tables are configured; staff notices then reach the GCES Hostel app. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCentralIdentityService(CentralIdentityService centralIdentityService) {
+        this.centralIdentityService = centralIdentityService;
+    }
+
+    /**
+     * Sends a notice for a staff position (a queue such as "Deputy Warden - Boys hostel,
+     * Year 3") to the GCES Hostel app of every person who holds it now. Staff receive all
+     * their notifications in that app.
+     */
+    public void notifyPositionHolders(StaffUsers position, String type, String title, String message, Long formId) {
+        // One notice per request, step and minute: a request sent back and resubmitted is told again.
+        notifyPositionHolders(position, type, title, message,
+                (formId == null ? "m" + message.hashCode() : "f" + formId) + ":" + (System.currentTimeMillis() / 60000));
+    }
+
+    /** As above, with the caller's de-duplication key (for example the date of a daily summary). */
+    public void notifyPositionHolders(StaffUsers position, String type, String title, String message, String dedupe) {
+        if (position == null || position.getRole() == null || centralIdentityService == null) return;
+        try {
+            String centralRole = switch (position.getRole()) {
+                case DeputyWarden -> "DEPUTY_WARDEN";
+                case Warden -> "WARDEN";
+                case Office -> "OFFICE";
+                case ADMIN -> "ADMIN";
+            };
+            List<String> holders = centralIdentityService.holdersOf(centralRole,
+                    position.getGender() == null ? null : position.getGender().name(), position.getYear());
+            if (holders.isEmpty()) return;
+            hostelInboxNotifier.sendToStaff(holders, type, title, message,
+                    "mr-staff:" + position.getUserName() + ":" + type + ":" + dedupe);
+        } catch (Exception e) {
+            logger.warn("Staff notice for {} could not be sent to the GCES Hostel app: {}", position.getUserName(), e.getMessage());
+        }
+    }
 
     public NotificationService(AppNotificationRepository notificationRepo,
                                StaffUsersRepo staffUsersRepo,
@@ -45,7 +84,8 @@ public class NotificationService {
                                BatchNotificationService batchNotificationService,
                                FirebaseNotificationService firebaseNotificationService,
                                @org.springframework.beans.factory.annotation.Qualifier("pushNotificationExecutor") Executor pushNotificationExecutor,
-                               com.hostel.MessReduction.Repo.ReductionFormRepo reductionFormRepo) {
+                               com.hostel.MessReduction.Repo.ReductionFormRepo reductionFormRepo,
+                               HostelInboxNotifier hostelInboxNotifier) {
         this.notificationRepo = notificationRepo;
         this.staffUsersRepo = staffUsersRepo;
         this.pushNotificationService = pushNotificationService;
@@ -53,6 +93,7 @@ public class NotificationService {
         this.firebaseNotificationService = firebaseNotificationService;
         this.pushNotificationExecutor = pushNotificationExecutor;
         this.reductionFormRepo = reductionFormRepo;
+        this.hostelInboxNotifier = hostelInboxNotifier;
     }
 
     @jakarta.annotation.PostConstruct
@@ -97,7 +138,18 @@ public class NotificationService {
             String title = getPushTitle(recipientUsername, type, message);
             String body = getPushBody(recipientUsername, type, message, relatedFormId);
             String redirectUrl = getPushRedirectUrl(recipientUsername, type, relatedFormId);
-            triggerPushNotificationSafely(recipientUsername, title, body, redirectUrl, type, relatedFormId);
+            // Staff get every notice only in the GCES Hostel app (below), never as a browser push.
+            if (notification.getRecipientRole() == null) {
+                triggerPushNotificationSafely(recipientUsername, title, body, redirectUrl, type, relatedFormId);
+            }
+            if (notification.getRecipientRole() == null) {
+                // Not a staff account: a student, who now uses Mess Reduction in the GCES Hostel app.
+                hostelInboxNotifier.sendToStudent(recipientUsername, type, title, message, relatedFormId);
+            } else {
+                // A staff position: everyone who holds it gets it in the GCES Hostel app.
+                staffUsersRepo.findByUserName(recipientUsername)
+                        .ifPresent(position -> notifyPositionHolders(position, type, title, message, relatedFormId));
+            }
         } catch (Exception e) {
             logger.error("Failed to create notification for user: {} | Exception: {}", recipientUsername, e.getMessage(), e);
         }
@@ -136,10 +188,8 @@ public class NotificationService {
 
             if (item.recipientRole() != null) {
                 notification.setRecipientRole(item.recipientRole());
-            } else if (recipientUsername.startsWith("deputy") || recipientUsername.startsWith("warden") || "office".equalsIgnoreCase(recipientUsername)) {
-                staffUsersRepo.findByUserName(recipientUsername).ifPresent(staff -> {
-                    notification.setRecipientRole(staff.getRole().name());
-                });
+            } else if (positionRole(recipientUsername) != null) {
+                notification.setRecipientRole(positionRole(recipientUsername).name());
             } else {
                 notification.setRecipientRole("STUDENT");
             }
@@ -148,7 +198,14 @@ public class NotificationService {
             String title = getPushTitle(recipientUsername, type, message);
             String body = getPushBody(recipientUsername, type, message, relatedFormId);
             String redirectUrl = getPushRedirectUrl(recipientUsername, type, relatedFormId);
-            pushTasks.add(() -> {
+            if ("STUDENT".equals(notification.getRecipientRole())) {
+                hostelInboxNotifier.sendToStudent(recipientUsername, type, title, message, relatedFormId);
+            } else {
+                staffUsersRepo.findByUserName(recipientUsername)
+                        .ifPresent(position -> notifyPositionHolders(position, type, title, message, relatedFormId));
+            }
+            // Staff get every notice only in the GCES Hostel app (above), never as a browser push.
+            if ("STUDENT".equals(notification.getRecipientRole())) pushTasks.add(() -> {
                 try {
                     batchNotificationService.enqueueOrSendPushNotification(recipientUsername, title, body, redirectUrl, type, relatedFormId);
                 } catch (Exception e) {
@@ -268,6 +325,9 @@ public class NotificationService {
         if ("REMINDER".equals(type) || "BATCH_REMINDER".equals(type) || (message != null && message.toLowerCase().contains("reminder"))) {
             return "Mess Reduction Reminder";
         }
+        if ("OFFICE_VISIT".equals(type)) {
+            return "Visit the hostel office";
+        }
         if (message != null && message.toLowerCase().contains("resubmitted")) {
             return "Mess Reduction Request Resubmitted";
         }
@@ -277,13 +337,12 @@ public class NotificationService {
         if ("APPROVED".equals(type) || (message != null && message.toLowerCase().contains("approved"))) {
             return "Request Approved";
         }
-        if (recipientUsername != null) {
-            if (recipientUsername.startsWith("deputy")) {
-                return "New Mess Reduction Request";
-            }
-            if ("warden".equalsIgnoreCase(recipientUsername) || recipientUsername.startsWith("warden") || "office".equalsIgnoreCase(recipientUsername)) {
-                return "Mess Reduction Request Pending";
-            }
+        Role role = positionRole(recipientUsername);
+        if (role == Role.DeputyWarden) {
+            return "New Mess Reduction Request";
+        }
+        if (role == Role.Warden || role == Role.Office) {
+            return "Mess Reduction Request Pending";
         }
         return "Mess Reduction Update";
     }
@@ -313,18 +372,19 @@ public class NotificationService {
             return baseMsg;
         }
 
-        if (recipientUsername != null) {
-            if (recipientUsername.startsWith("deputy")) {
+        Role role = positionRole(recipientUsername);
+        if (role != null) {
+            if (role == Role.DeputyWarden) {
                 String studentName = (form != null && form.getStudentDetails() != null) ? form.getStudentDetails().getName() : null;
                 if (studentName != null && !studentName.trim().isEmpty()) {
                     return "New mess reduction request from " + studentName + ".";
                 }
                 return "A new mess reduction request requires your approval.";
             }
-            if ("warden".equalsIgnoreCase(recipientUsername) || recipientUsername.startsWith("warden")) {
+            if (role == Role.Warden) {
                 return "A mess reduction request is waiting for your approval.";
             }
-            if ("office".equalsIgnoreCase(recipientUsername)) {
+            if (role == Role.Office) {
                 return "A mess reduction request is waiting for Office approval.";
             }
         }
@@ -339,19 +399,24 @@ public class NotificationService {
         if (recipientUsername.contains("@")) {
             return "/student-dashboard";
         }
-        if ("warden".equalsIgnoreCase(recipientUsername) || recipientUsername.startsWith("warden")) {
-            return "/warden";
-        }
-        if ("office".equalsIgnoreCase(recipientUsername)) {
-            return "/office";
-        }
-        if (recipientUsername.startsWith("deputy")) {
-            if (formId != null && formId > 0) {
-                return "/deputy/request/" + formId;
-            }
-            return "/deputy";
-        }
-        return "/student-dashboard";
+        return redirectFor(positionRole(recipientUsername), formId != null && formId > 0 ? formId : null);
+    }
+
+    /** The staff page for a position's role (students: their dashboard). */
+    static String redirectFor(Role role, Long singleFormId) {
+        if (role == null) return "/student-dashboard";
+        return switch (role) {
+            case Warden -> "/warden";
+            case Office -> "/office";
+            case DeputyWarden -> singleFormId != null ? "/deputy/request/" + singleFormId : "/deputy";
+            case ADMIN -> "/admin";
+        };
+    }
+
+    /** The role of a position recipient; null for students (register numbers or e-mail). */
+    private Role positionRole(String recipientUsername) {
+        if (recipientUsername == null || recipientUsername.isBlank() || recipientUsername.contains("@")) return null;
+        return staffUsersRepo.findByUserName(recipientUsername).map(StaffUsers::getRole).orElse(null);
     }
 
     public List<AppNotification> getUserNotifications(String username) {

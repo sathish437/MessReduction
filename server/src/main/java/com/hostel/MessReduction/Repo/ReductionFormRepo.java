@@ -4,7 +4,9 @@ import com.hostel.MessReduction.Entity.FormStatus;
 import com.hostel.MessReduction.Entity.Gender;
 import com.hostel.MessReduction.Entity.ReductionForm;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
@@ -14,6 +16,11 @@ import java.util.Optional;
 
 @Repository
 public interface ReductionFormRepo extends JpaRepository<ReductionForm,Long>, JpaSpecificationExecutor<ReductionForm> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM ReductionForm f WHERE f.formId = :id")
+    Optional<ReductionForm> findByIdForUpdate(@Param("id") Long id);
+
     boolean existsByStudentDetailsStudentIdAndCurrentStatusIn(Long id, List<FormStatus> statuses);
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"studentDetails"})
     List<ReductionForm> findByCurrentStatus(FormStatus status);
@@ -87,7 +94,13 @@ public interface ReductionFormRepo extends JpaRepository<ReductionForm,Long>, Jp
     List<ReductionForm> findByIsActiveTrue();
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"studentDetails"})
     List<ReductionForm> findByCurrentStatusAndLeaveDateBetweenOrderByLeaveDateAsc(FormStatus status, java.time.LocalDate startDate, java.time.LocalDate endDate);
-    List<ReductionForm> findByArrivalDateBefore(java.time.LocalDate date);
+
+    /** Archives requests whose return day is before the given day. Returns how many were archived. */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query(value =
+            "UPDATE mr_reduction_form SET archived_at = :now WHERE arrival_date < :before AND archived_at IS NULL", nativeQuery = true)
+    int archiveArrivedBefore(@org.springframework.data.repository.query.Param("before") java.time.LocalDate before,
+                             @org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
 
     Long countBySubmittedAtBetween(java.time.LocalDateTime startOfDay, java.time.LocalDateTime endOfDay);
 

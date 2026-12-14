@@ -1,12 +1,16 @@
 // Per-role configuration for the staff review workspace.
 // Endpoints and log roles are exactly those the previous per-role pages used.
 
-/** deputyWarden1-4 review male students of years 1-4, deputyWarden5-8 female students. */
-export function deputyScope(position) {
-  const m = /^deputyWarden([1-8])$/.exec(position || "");
-  if (!m) return null;
-  const n = Number(m[1]);
-  return n <= 4 ? { gender: "MALE", year: n } : { gender: "FEMALE", year: n - 4 };
+import { getStaffScope } from "../services/authService";
+
+/**
+ * The hostel and year a deputy warden position covers, as the server stored it at sign-in.
+ * Position names are stored keys and carry no meaning, so they are never parsed.
+ */
+export function deputyScope() {
+  const { gender, year } = getStaffScope();
+  if (!gender || !year) return null;
+  return { gender, year: Number(year) };
 }
 
 export const ROLES = {
@@ -41,7 +45,7 @@ export const ROLES = {
     logRole: "Warden",
     logTitles: { Approved: "Warden Approved", Rejected: "Warden Rejected" },
     approveLabel: "Approve and forward",
-    approveHint: "The request moves to the hostel office for final confirmation.",
+    approveHint: "The request moves to the hostel office. The student is asked to visit the office with their latest mess bill receipt.",
     nextStage: "hostel office",
     sse: true,
     singleFormEndpoint: false,
@@ -67,7 +71,7 @@ export const ROLES = {
     logRole: "Office",
     logTitles: { Approved: "Office Approved", Rejected: "Office Rejected" },
     approveLabel: "Confirm reduction",
-    approveHint: "This is the final approval. The mess reduction is recorded for the student.",
+    approveHint: "This is the final approval, after the in-person verification. The mess reduction is recorded for the student.",
     nextStage: null,
     sse: false,
     singleFormEndpoint: false,

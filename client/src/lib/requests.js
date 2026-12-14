@@ -16,6 +16,7 @@ const STATUS = {
   RejectedDeputyWarden: { label: "Rejected by deputy warden", short: "Rejected", tone: "danger", stage: "DEPUTY_WARDEN" },
   RejectedWarden: { label: "Rejected by warden", short: "Rejected", tone: "danger", stage: "WARDEN" },
   RejectedOffice: { label: "Rejected by hostel office", short: "Rejected", tone: "danger", stage: "OFFICE" },
+  Expired: { label: "Expired: not approved by the leaving day", short: "Expired", tone: "neutral", stage: null },
 };
 
 export function statusMeta(status) {

@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import { MdAdminPanelSettings, MdPerson, MdVisibility, MdVisibilityOff, MdLockOutline } from 'react-icons/md';
 import { FiAlertCircle } from 'react-icons/fi';
 import apiClient from './api/apiClient';
-import { setStaffAuth } from './services/authService';
+import { setStaffAuth, staffPersonFrom } from './services/authService';
 import AuthShell, { AuthCardHeader } from './components/AuthShell';
 
 const AdminLogin = () => {
@@ -34,12 +34,7 @@ const AdminLogin = () => {
         return;
       }
 
-      setStaffAuth(data.token, data.username, data.role, {
-        staffId: data.staffId,
-        name: data.name,
-        positionLabel: data.positionLabel,
-        positions: data.positions,
-      });
+      setStaffAuth(data.token, data.username, data.role, staffPersonFrom(data));
       navigate('/admin/dashboard');
     } catch (err) {
       setError(err.response?.data?.message || 'Login failed. Please check credentials.');

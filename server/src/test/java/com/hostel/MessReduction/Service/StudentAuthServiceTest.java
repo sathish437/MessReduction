@@ -94,6 +94,10 @@ public class StudentAuthServiceTest {
             throw new RuntimeException(e);
         }
 
+        // The account has a student record in GCES Hostel (staff accounts have none).
+        lenient().when(hostelStudentRepository.findByUserId("21CS001"))
+                .thenReturn(Optional.of(new com.hostel.MessReduction.Entity.readonly.HostelStudent()));
+
         student = new StudentDetails();
         student.setStudentId(1L);
         student.setName("Alice");
@@ -246,5 +250,29 @@ public class StudentAuthServiceTest {
                 () -> studentAuthService.loginBySsoIdentifier("730421104001")
         );
         assertTrue(ex.getMessage().contains("disabled"));
+    }
+
+    @Test
+    void testLogin_RefusedWithoutStudentRecord() {
+        when(hostelStudentRepository.findByUserId("21CS001")).thenReturn(Optional.empty());
+        when(hostelUserRepository.findByRollNumber(730421104001L)).thenReturn(Optional.of(hostelUser));
+
+        InvalidCredentialsException ex = assertThrows(
+                InvalidCredentialsException.class,
+                () -> studentAuthService.login(reqDto)
+        );
+        assertTrue(ex.getMessage().contains("Only student accounts"));
+        verifyNoInteractions(passwordEncoder);
+        verifyNoInteractions(jwtUtil);
+    }
+
+    @Test
+    void testSso_RefusedWithoutStudentRecord() {
+        when(hostelStudentRepository.findByUserId("21CS001")).thenReturn(Optional.empty());
+        when(hostelUserRepository.findByRollNumber(730421104001L)).thenReturn(Optional.of(hostelUser));
+
+        assertThrows(InvalidCredentialsException.class,
+                () -> studentAuthService.loginBySsoIdentifier("730421104001"));
+        verifyNoInteractions(jwtUtil);
     }
 }

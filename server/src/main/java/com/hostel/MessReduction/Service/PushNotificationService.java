@@ -86,6 +86,11 @@ public class PushNotificationService {
     }
 
     public void sendPushNotification(String username, String title, String message, String redirectUrl, Long requestId) {
+        // Browser push is for students only. Staff receive every notice in the GCES Hostel app.
+        if (username == null || (staffUsersRepo != null && staffUsersRepo.findByUserName(username).isPresent())) {
+            log.debug("Browser push not sent to {}: a staff position (staff are told in the GCES Hostel app)", username);
+            return;
+        }
         if (pushService == null) {
             log.warn("Web Push Service is not initialized. Cannot send push notification to {}", username);
             return;
@@ -102,31 +107,10 @@ public class PushNotificationService {
 
     private void doSendPushNotification(String username, String title, String message, String redirectUrl, Long requestId) {
 
-        String assignedDW = "N/A";
-        String assignedWarden = "N/A";
-        String assignedOffice = "office";
-
         if (requestId != null && requestId > 0) {
-            ReductionForm form = reductionFormRepo.findById(requestId).orElse(null);
-            if (form != null) {
-                assignedDW = form.getAssignedDeputyWarden();
-                if (assignedDW == null) assignedDW = "N/A";
-                
-                List<StaffUsers> wardens = staffUsersRepo.findByRole(Role.Warden);
-                String matchedWarden = "warden" + form.getYear();
-                if (wardens.stream().anyMatch(w -> w.getUserName().equalsIgnoreCase(matchedWarden))) {
-                    assignedWarden = matchedWarden;
-                } else if (wardens.stream().anyMatch(w -> w.getUserName().equalsIgnoreCase("warden"))) {
-                    assignedWarden = "warden";
-                } else {
-                    assignedWarden = "warden";
-                }
-            }
+            reductionFormRepo.findById(requestId).ifPresent(form ->
+                    log.info("Push for request {} (deputy warden queue {})", requestId, form.getAssignedDeputyWarden()));
         }
-
-        log.info("Assigned Deputy Warden: {}", assignedDW);
-        log.info("Assigned Warden: {}", assignedWarden);
-        log.info("Assigned Office: {}", assignedOffice);
 
         List<String> targetUsernames = resolveUsernames(username);
         List<PushSubscription> userSubscriptions = new ArrayList<>();
@@ -214,17 +198,9 @@ public class PushNotificationService {
         if (username.contains("@")) {
             return "/student-dashboard";
         }
-        if ("warden".equalsIgnoreCase(username) || username.startsWith("warden")) {
-            return "/warden";
-        }
-        if ("office".equalsIgnoreCase(username)) {
-            return "/office";
-        }
-        if (username.startsWith("deputy")) {
-            return "/deputy";
-        }
-        // Fallback for students using register/roll numbers
-        return "/student-dashboard";
+        // Positions by their stored role; students (register/roll numbers) get their dashboard.
+        Role role = staffUsersRepo.findByUserName(username).map(StaffUsers::getRole).orElse(null);
+        return NotificationService.redirectFor(role, null);
     }
 
     private String escapeJson(String s) {

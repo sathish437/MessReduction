@@ -5,6 +5,7 @@ import com.hostel.MessReduction.CustomException.PositionChoiceRequiredException;
 import com.hostel.MessReduction.DTO.ReqDTO.StaffUsersReqDTO;
 import com.hostel.MessReduction.DTO.ResDTO.StaffLoginResDTO;
 import com.hostel.MessReduction.Entity.Role;
+import com.hostel.MessReduction.Entity.StaffUsers;
 import com.hostel.MessReduction.security.StaffJwtUtil;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -96,8 +97,10 @@ public class StaffAuthService {
                 position.username(), position.role(), user.id(), user.name(),
                 CentralIdentityService.fingerprint(user.passwordHash()));
         logger.info("Staff {} signed in to Mess Reduction as {}", user.id(), position.username());
+        StaffUsers row = position.staff();
         return new StaffLoginResDTO(token, position.username(), position.role(),
-                user.id(), user.name(), position.label(), describe(all));
+                user.id(), user.name(), position.label(), describe(all),
+                row.getGender() == null ? null : row.getGender().name(), row.getYear());
     }
 
     public static List<Map<String, String>> describe(List<StaffPositionService.Position> positions) {
@@ -106,6 +109,8 @@ public class StaffAuthService {
             m.put("position", p.username());
             m.put("role", p.role().name());
             m.put("label", p.label());
+            if (p.staff().getGender() != null) m.put("gender", p.staff().getGender().name());
+            if (p.staff().getYear() != null) m.put("year", String.valueOf(p.staff().getYear()));
             return m;
         }).toList();
     }

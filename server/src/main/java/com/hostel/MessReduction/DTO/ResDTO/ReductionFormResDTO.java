@@ -35,7 +35,7 @@ public class ReductionFormResDTO {
     @NotNull
     private String department;
     @NotNull
-    private Long roomNo;
+    private String roomNo;
     @NotBlank
     private String assignedDeputyWarden;
     @NotNull
@@ -86,4 +86,14 @@ public class ReductionFormResDTO {
     @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime submittedAt;
     private boolean isActive = true;
+
+    // Office in-person verification (see ReductionForm).
+    private boolean officeVisitConfirmed;
+    private boolean duesCleared;
+    private boolean receiptVerified;
+    private boolean officeVerified;
+    private String receiptNumber;
+    private String verificationNote;
+    private String verifiedBy;
+    private LocalDateTime verifiedAt;
 }

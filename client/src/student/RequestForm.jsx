@@ -6,8 +6,6 @@ import { REASONS, OTHER } from "./formModel";
 
 function validate(v) {
   const e = {};
-  if (!v.year) e.year = "Choose your year of study.";
-  if (!v.room || Number(v.room) < 1) e.room = "Enter your room number.";
   if (!v.leaveDate) e.leaveDate = "Choose the date you leave.";
   else if (v.leaveDate < todayIso()) e.leaveDate = "The leave date cannot be in the past.";
   if (!v.leaveTime) e.leaveTime = "Choose the time you leave.";
@@ -24,7 +22,7 @@ function validate(v) {
  * eligibility rules that live on the server (such as the minimum leave length)
  * come back as a message shown above the submit button.
  */
-export default function RequestForm({ initial, editing, submitting, serverError, onSubmit, onCancel }) {
+export default function RequestForm({ initial, hostel, editing, submitting, serverError, onSubmit, onCancel }) {
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState({});
   const [submitted, setSubmitted] = useState(false);
@@ -52,8 +50,6 @@ export default function RequestForm({ initial, editing, submitting, serverError,
       return;
     }
     onSubmit({
-      year: parseInt(values.year, 10),
-      roomNo: parseInt(values.room, 10),
       leaveDate: values.leaveDate,
       leaveTime: values.leaveTime.slice(0, 5),
       arrivalDate: values.arrivalDate,
@@ -69,20 +65,23 @@ export default function RequestForm({ initial, editing, submitting, serverError,
       <fieldset className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2 sm:px-6">
         <legend className="sr-only">Hostel details</legend>
         <p className="section-label sm:col-span-2">Hostel details</p>
-        <Field label="Year of study" required error={errors.year}>
-          {(p) => (
-            <select {...p} value={values.year} onChange={set("year")} className="w-full">
-              <option value="">Select year</option>
-              <option value="1">1st year</option>
-              <option value="2">2nd year</option>
-              <option value="3">3rd year</option>
-              <option value="4">4th year</option>
-            </select>
-          )}
-        </Field>
-        <Field label="Room number" required error={errors.room}>
-          {(p) => <input {...p} type="number" inputMode="numeric" min="1" value={values.room} onChange={set("room")} className="w-full tnum" />}
-        </Field>
+        <dl className="grid grid-cols-3 gap-4 sm:col-span-2" data-testid="hostel-details">
+          <div>
+            <dt className="text-xs text-[var(--theme-text-secondary)]">Department</dt>
+            <dd className="font-medium">{hostel?.department || "-"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[var(--theme-text-secondary)]">Year</dt>
+            <dd className="font-medium">{hostel?.year ? `Year ${hostel.year}` : "-"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[var(--theme-text-secondary)]">Room</dt>
+            <dd className="font-medium tnum">{hostel?.roomNo || "-"}</dd>
+          </div>
+        </dl>
+        <p className="text-xs text-[var(--theme-text-secondary)] sm:col-span-2">
+          From your hostel records. If your room is wrong, update it in the Room section of the GCES Hostel app.
+        </p>
       </fieldset>
 
       <fieldset className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2 sm:px-6">
@@ -137,7 +136,7 @@ export default function RequestForm({ initial, editing, submitting, serverError,
                   {r}
                 </option>
               ))}
-              <option value={OTHER}>Other</option>
+              <option value={OTHER}>{OTHER}</option>
             </select>
           )}
         </Field>

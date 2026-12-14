@@ -56,14 +56,9 @@ public class ReductionFormMapper {
         reductionFormResDTO.setArrivalDate(reductionForm.getArrivalDate());
         reductionFormResDTO.setArrivalTime(reductionForm.getArrivalTime());
         reductionFormResDTO.setPresentDate(reductionForm.getPresentDate());
-        reductionFormResDTO.setTotalHolidays(reductionForm.getTotalHolidays());
-        reductionFormResDTO.setMonthWiseHolidays(
-                com.hostel.MessReduction.utils.HolidayReportHelper.calculateMonthWiseHolidays(
-                        reductionForm.getLeaveDate(),
-                        reductionForm.getArrivalDate() != null ? reductionForm.getArrivalDate() : reductionForm.getToDate(),
-                        reductionForm.getTotalHolidays()
-                )
-        );
+        // The days the request reduces under the current rule (ReducedDays), also for
+        // requests stored with the old count; the stored deduction is kept.
+        applyReducedDays(reductionFormResDTO, reductionForm, null);
         reductionFormResDTO.setReason(reductionForm.getReason());
         reductionFormResDTO.setCurrentStatus(reductionForm.getCurrentStatus());
         reductionFormResDTO.setRejectReason(reductionForm.getRejectReason());
@@ -77,6 +72,14 @@ public class ReductionFormMapper {
         reductionFormResDTO.setRejectedAt(reductionForm.getRejectedAt());
         reductionFormResDTO.setResumeStage(reductionForm.getResumeStage() != null ? reductionForm.getResumeStage().name() : null);
         reductionFormResDTO.setActive(reductionForm.isActive());
+        reductionFormResDTO.setOfficeVisitConfirmed(reductionForm.isOfficeVisitConfirmed());
+        reductionFormResDTO.setDuesCleared(reductionForm.isDuesCleared());
+        reductionFormResDTO.setReceiptVerified(reductionForm.isReceiptVerified());
+        reductionFormResDTO.setOfficeVerified(reductionForm.isOfficeVerified());
+        reductionFormResDTO.setReceiptNumber(reductionForm.getReceiptNumber());
+        reductionFormResDTO.setVerificationNote(reductionForm.getVerificationNote());
+        reductionFormResDTO.setVerifiedBy(reductionForm.getVerifiedBy());
+        reductionFormResDTO.setVerifiedAt(reductionForm.getVerifiedAt());
         return reductionFormResDTO;
     }
 
@@ -85,27 +88,17 @@ public class ReductionFormMapper {
             return null;
         }
         ReductionFormResDTO dto = mapToReductionFormResDTO(reductionForm);
-
-        java.time.LocalDate leaveDate = reductionForm.getLeaveDate();
-        // Same span the request was approved for (and the hostel mess bill uses): leave date to
-        // the last day away, falling back to the arrival date for older forms.
-        java.time.LocalDate arrivalDate = reductionForm.getToDate() != null ? reductionForm.getToDate() : reductionForm.getArrivalDate();
-
-        if (leaveDate != null && arrivalDate != null && !leaveDate.isAfter(arrivalDate)) {
-            long inclusiveDays = java.time.temporal.ChronoUnit.DAYS.between(leaveDate, arrivalDate) + 1;
-            // The approved number of days is the one stored on the form when it was submitted.
-            // A later change of the deduction setting must not change approved reductions.
-            Long stored = reductionForm.getTotalHolidays();
-            long displayedHolidays = stored != null ? Math.max(0L, Math.min(stored, inclusiveDays)) : Math.max(0L, inclusiveDays - adminN);
-            dto.setTotalHolidays(displayedHolidays);
-            dto.setMonthWiseHolidays(
-                    com.hostel.MessReduction.utils.HolidayReportHelper.calculateMonthWiseHolidays(
-                            leaveDate,
-                            arrivalDate,
-                            displayedHolidays
-                    )
-            );
-        }
+        // adminN only counts a request that records neither its deduction nor its days.
+        applyReducedDays(dto, reductionForm, adminN);
         return dto;
+    }
+
+    private static void applyReducedDays(ReductionFormResDTO dto, ReductionForm form, Integer fallbackDeduction) {
+        Long reduced = com.hostel.MessReduction.utils.ReducedDays.effective(form, fallbackDeduction);
+        dto.setTotalHolidays(reduced);
+        dto.setMonthWiseHolidays(com.hostel.MessReduction.utils.HolidayReportHelper.calculateMonthWiseHolidays(
+                form.getLeaveDate(),
+                com.hostel.MessReduction.utils.ReducedDays.lastAwayDay(form.getLeaveDate(), form.getToDate(), form.getArrivalDate()),
+                reduced));
     }
 }

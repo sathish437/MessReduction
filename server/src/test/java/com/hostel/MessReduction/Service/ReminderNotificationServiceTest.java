@@ -52,6 +52,25 @@ public class ReminderNotificationServiceTest {
         ReflectionTestUtils.setField(reminderNotificationService, "reminderEnabled", true);
         ReflectionTestUtils.setField(reminderNotificationService, "reminderDelayHoursStr", "24");
         ReflectionTestUtils.setField(reminderNotificationService, "reminderIntervalHoursStr", "24");
+        stubPositions(staffUsersRepo);
+    }
+
+    /** Test positions, recognised by their stored role (names carry no meaning). */
+    private void stubPositions(com.hostel.MessReduction.Repo.StaffUsersRepo repo) {
+        java.util.Map<String, com.hostel.MessReduction.Entity.Role> roles = java.util.Map.of(
+                "deputyWarden1", com.hostel.MessReduction.Entity.Role.DeputyWarden,
+                "deputyA", com.hostel.MessReduction.Entity.Role.DeputyWarden,
+                "deputyB", com.hostel.MessReduction.Entity.Role.DeputyWarden,
+                "warden2", com.hostel.MessReduction.Entity.Role.Warden,
+                "office", com.hostel.MessReduction.Entity.Role.Office);
+        lenient().when(repo.findByUserName(anyString())).thenAnswer(inv -> {
+            com.hostel.MessReduction.Entity.Role role = roles.get(inv.<String>getArgument(0));
+            if (role == null) return java.util.Optional.empty();
+            com.hostel.MessReduction.Entity.StaffUsers row = new com.hostel.MessReduction.Entity.StaffUsers();
+            row.setUserName(inv.getArgument(0));
+            row.setRole(role);
+            return java.util.Optional.of(row);
+        });
     }
 
     @Test

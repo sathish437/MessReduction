@@ -1,12 +1,10 @@
 package com.hostel.MessReduction.Controller;
 
-import com.hostel.MessReduction.DTO.ReqDTO.HostelVerifyReqDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.SsoExchangeReqDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.StaffSsoExchangeReqDTO;
 import com.hostel.MessReduction.DTO.ResDTO.StaffLoginResDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.StudentLoginReqDTO;
 import com.hostel.MessReduction.DTO.ResDTO.AuthResponseDTO;
-import com.hostel.MessReduction.DTO.ResDTO.HostelVerifyResDTO;
 import com.hostel.MessReduction.Service.HostelSsoService;
 import com.hostel.MessReduction.Service.StudentAuthService;
 import com.hostel.MessReduction.Service.StudentVerificationService;
@@ -39,13 +37,6 @@ public class AuthController {
     @Operation(summary = "Student login with email and date of birth")
     public ResponseEntity<AuthResponseDTO> login(@Valid @RequestBody StudentLoginReqDTO loginRequest) {
         AuthResponseDTO response = studentAuthService.login(loginRequest);
-        return ResponseEntity.ok(response);
-    }
-
-    @PostMapping("/verify-hostel")
-    @Operation(summary = "Verify hostel student credentials before registration")
-    public ResponseEntity<HostelVerifyResDTO> verifyHostel(@Valid @RequestBody HostelVerifyReqDTO verifyRequest) {
-        HostelVerifyResDTO response = studentVerificationService.verifyHostelCredentials(verifyRequest);
         return ResponseEntity.ok(response);
     }
 
@@ -104,6 +95,26 @@ public class AuthController {
     @Operation(summary = "Exchange a one-time staff SSO code for a staff session (409 CHOOSE_POSITION when several positions apply)")
     public ResponseEntity<StaffLoginResDTO> staffSsoExchange(@Valid @RequestBody StaffSsoExchangeReqDTO request) {
         return ResponseEntity.ok(hostelSsoService.exchangeStaffCode(request.getCode(), request.getRole(), request.getPosition()));
+    }
+
+    /**
+     * Server to server: the GCESHostel server asks for a student session for the student
+     * signed in to the GCES Hostel app. Signed like the staff handoff; see HostelSsoService.
+     */
+    @PostMapping("/hostel-app-session")
+    @Operation(summary = "Issue a student session for the GCES Hostel app (signed by the GCESHostel server)")
+    public ResponseEntity<?> hostelAppSession(@RequestBody java.util.Map<String, String> body) {
+        try {
+            return ResponseEntity.ok(hostelSsoService.issueStudentAppSession(
+                    body.get("ts"), body.get("nonce"), body.get("uid"), body.get("sig")));
+        } catch (HostelSsoService.SsoException ex) {
+            java.util.Map<String, Object> err = new java.util.LinkedHashMap<>();
+            err.put("success", false);
+            err.put("code", ex.getErrorCode());
+            err.put("message", ex.getMessage());
+            err.put("statusCode", 401);
+            return ResponseEntity.status(401).body(err);
+        }
     }
 
     @PostMapping("/sso-exchange")

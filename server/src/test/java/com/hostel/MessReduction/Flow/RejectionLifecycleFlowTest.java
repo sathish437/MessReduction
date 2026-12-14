@@ -91,6 +91,17 @@ public class RejectionLifecycleFlowTest {
         lenient().when(studentDetailsRepo.findById(101L)).thenReturn(Optional.of(student));
         lenient().when(staffUsersRepo.findByUserName("warden2")).thenReturn(Optional.of(warden2));
         lenient().when(staffUsersRepo.findByUserName("officeUser")).thenReturn(Optional.of(officeUser));
+
+        // The deputy warden position is recognised by its stored role and scope, not its name.
+        StaffUsers deputy2 = new StaffUsers();
+        deputy2.setUserId(20L);
+        deputy2.setUserName("deputyWarden2");
+        deputy2.setRole(Role.DeputyWarden);
+        deputy2.setGender(Gender.MALE);
+        deputy2.setYear(2);
+        lenient().when(staffUsersRepo.findByUserName("deputyWarden2")).thenReturn(Optional.of(deputy2));
+        lenient().when(staffUsersRepo.findByRoleAndGenderAndYearOrderByUserIdAsc(Role.DeputyWarden, Gender.MALE, 2))
+                .thenReturn(java.util.List.of(deputy2));
     }
 
     @Test
@@ -118,7 +129,7 @@ public class RejectionLifecycleFlowTest {
         // 2. Student resubmits the corrected form
         ReductionFormReqDTO resubmitDTO = new ReductionFormReqDTO();
         resubmitDTO.setYear(2);
-        resubmitDTO.setRoomNo(202L);
+        resubmitDTO.setRoomNo("202");
         resubmitDTO.setLeaveDate(LocalDate.now().plusDays(2));
         resubmitDTO.setLeaveTime(LocalTime.of(10, 0));
         resubmitDTO.setToDate(LocalDate.now().plusDays(7));
@@ -163,7 +174,7 @@ public class RejectionLifecycleFlowTest {
         // 2. Student resubmits after paying dues
         ReductionFormReqDTO resubmitDTO = new ReductionFormReqDTO();
         resubmitDTO.setYear(2);
-        resubmitDTO.setRoomNo(202L);
+        resubmitDTO.setRoomNo("202");
         resubmitDTO.setLeaveDate(LocalDate.now().plusDays(3));
         resubmitDTO.setLeaveTime(LocalTime.of(9, 0));
         resubmitDTO.setToDate(LocalDate.now().plusDays(8));
@@ -208,7 +219,7 @@ public class RejectionLifecycleFlowTest {
         // 2. Student resubmits the corrected form
         ReductionFormReqDTO resubmitDTO = new ReductionFormReqDTO();
         resubmitDTO.setYear(2);
-        resubmitDTO.setRoomNo(205L); // Corrected room number
+        resubmitDTO.setRoomNo("205"); // Corrected room number
         resubmitDTO.setLeaveDate(LocalDate.now().plusDays(2));
         resubmitDTO.setLeaveTime(LocalTime.of(9, 0));
         resubmitDTO.setToDate(LocalDate.now().plusDays(7));

@@ -48,6 +48,7 @@ import com.hostel.MessReduction.Repo.AutoAcceptSettingsRepo;
 import com.hostel.MessReduction.DTO.ReqDTO.AutoAcceptSettingsDTO;
 import com.hostel.MessReduction.Entity.AuditLog;
 import com.hostel.MessReduction.Repo.AuditLogRepo;
+import com.hostel.MessReduction.DTO.ReqDTO.OfficeVerificationReqDTO;
 import java.time.ZoneId;
 import lombok.extern.slf4j.Slf4j;
 
@@ -69,6 +70,17 @@ public class ReductionFormService {
     private final com.hostel.MessReduction.Repo.SystemSettingsRepo systemSettingsRepo;
     private final SseNotificationService sseNotificationService;
     private final StudentSseService studentSseService;
+    /** Finds or creates position queues by role and scope; null only in hand-built unit tests. */
+    private final StaffPositionService staffPositionService;
+    private CentralIdentityService centralIdentityService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCentralIdentityService(CentralIdentityService centralIdentityService) {
+        this.centralIdentityService = centralIdentityService;
+    }
+
+    private static final List<FormStatus> PENDING_STATUSES =
+            List.of(FormStatus.PendingDeputyWarden, FormStatus.PendingWarden, FormStatus.PendingOffice);
 
     public ReductionFormService(ReductionFormRepo reductionFormRepo,
                                 StudentDetailsRepo studentDetailsRepo,
@@ -81,7 +93,7 @@ public class ReductionFormService {
                                 com.hostel.MessReduction.Repo.SystemSettingsRepo systemSettingsRepo) {
         this(reductionFormRepo, studentDetailsRepo, reductionFormHistoryRepo, activityLogService,
              notificationService, staffUsersRepo, autoAcceptSettingsRepo, auditLogRepo,
-             systemSettingsRepo, null, null);
+             systemSettingsRepo, null, null, null);
     }
 
     public ReductionFormService(ReductionFormRepo reductionFormRepo,
@@ -96,7 +108,7 @@ public class ReductionFormService {
                                 SseNotificationService sseNotificationService) {
         this(reductionFormRepo, studentDetailsRepo, reductionFormHistoryRepo, activityLogService,
              notificationService, staffUsersRepo, autoAcceptSettingsRepo, auditLogRepo,
-             systemSettingsRepo, sseNotificationService, null);
+             systemSettingsRepo, sseNotificationService, null, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -110,7 +122,8 @@ public class ReductionFormService {
                                 AuditLogRepo auditLogRepo,
                                 com.hostel.MessReduction.Repo.SystemSettingsRepo systemSettingsRepo,
                                 @org.springframework.beans.factory.annotation.Autowired(required = false) SseNotificationService sseNotificationService,
-                                @org.springframework.beans.factory.annotation.Autowired(required = false) StudentSseService studentSseService) {
+                                @org.springframework.beans.factory.annotation.Autowired(required = false) StudentSseService studentSseService,
+                                StaffPositionService staffPositionService) {
         this.reductionFormRepo = reductionFormRepo;
         this.studentDetailsRepo = studentDetailsRepo;
         this.reductionFormHistoryRepo = reductionFormHistoryRepo;
@@ -122,6 +135,7 @@ public class ReductionFormService {
         this.systemSettingsRepo = systemSettingsRepo;
         this.sseNotificationService = sseNotificationService;
         this.studentSseService = studentSseService;
+        this.staffPositionService = staffPositionService;
     }
 
 
@@ -204,14 +218,21 @@ public class ReductionFormService {
 
     public ReductionFormResDTO formSubmit(ReductionFormReqDTO dto, Long studentId) {
         StudentDetails studentDetails = getStudentDetailsForUpdate(studentId);
+        requireDeputyWarden(studentDetails.getGender(), dto.getYear());
         validateNewSubmission(studentId, dto, studentDetails);
 
         String assignedDeputyWarden = resolveAssignedDeputyWarden(studentDetails.getGender(), dto.getYear());
-        ReductionForm reductionForm = ReductionFormMapper.mapToReductionForm(dto, studentDetails, com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate(), calculateTotalLeaves(dto), assignedDeputyWarden);
+        int deduction = getHolidayDeductionDays();
+        ReductionForm reductionForm = ReductionFormMapper.mapToReductionForm(dto, studentDetails, com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate(), calculateTotalLeaves(dto, deduction), assignedDeputyWarden);
+        reductionForm.setHolidayDeductionDays(deduction);
         reductionForm.setCurrentStatus(FormStatus.PendingDeputyWarden);
         reductionFormRepo.save(reductionForm);
         log.info("Student request created");
         saveFormHistory(reductionForm, "Student Submitted", null, FormStatus.PendingDeputyWarden, "student", "Initial submission");
+        notificationService.createNotification(studentDetails.getRegisterNo(),
+                "Your mess reduction request (" + reductionForm.getLeaveDate() + " to " + reductionForm.getArrivalDate()
+                        + ") was sent to the deputy warden. It must be fully approved by the end of your leaving day.",
+                "SUBMITTED", reductionForm.getFormId());
         
         processAutoAcceptIfApplicable(reductionForm);
         
@@ -276,7 +297,7 @@ public class ReductionFormService {
             }
         } else if (form.getCurrentStatus() == FormStatus.PendingWarden) {
             staffUsersRepo.findByRole(Role.Warden).forEach(warden -> {
-                if ("warden".equals(warden.getUserName()) || ("warden" + form.getYear()).equals(warden.getUserName())) {
+                if (wardenCovers(warden, form.getYear())) {
                     notificationService.createNotification(warden.getUserName(), "New Mess Reduction Request Pending.", "NORMAL_REQUEST", form.getFormId());
                 }
             });
@@ -319,6 +340,10 @@ public class ReductionFormService {
 
         StudentDetails studentDetails = getStudentDetailsForUpdate(studentId);
         validateResubmitPayload(dto);
+        requireNoOverlapWithApproved(studentId, dto, form.getFormId());
+        if (form.getCurrentStatus() == FormStatus.RejectedDeputyWarden) {
+            requireDeputyWarden(studentDetails.getGender(), dto.getYear());
+        }
 
         // Enforce daily submission limit on resubmission (increments lifetime count)
         checkSubmissionLimit(studentDetails);
@@ -334,7 +359,9 @@ public class ReductionFormService {
         form.setReason(dto.getReason());
         form.setAdditionalRemarks(dto.getAdditionalRemarks());
         form.setPresentDate(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate());
-        form.setTotalHolidays(calculateTotalLeaves(dto));
+        int deduction = getHolidayDeductionDays();
+        form.setTotalHolidays(calculateTotalLeaves(dto, deduction));
+        form.setHolidayDeductionDays(deduction);
         
         FormStatus newStatus = FormStatus.PendingDeputyWarden;
         String stageName = "Deputy Warden";
@@ -361,9 +388,13 @@ public class ReductionFormService {
             form.setAssignedDeputyWarden(resolveAssignedDeputyWarden(studentDetails.getGender(), form.getYear()));
         }
         form.setRejectReason(null);
+        form.clearOfficeVerification();
 
         reductionFormRepo.save(form);
         saveFormHistory(form, "Student Resubmitted", previousStatus, newStatus, "student", "Student resubmitted request after " + stageName + " rejection");
+        if (newStatus == FormStatus.PendingOffice) {
+            notifyReachedOffice(form);
+        }
         
         processAutoAcceptIfApplicable(form);
         
@@ -441,6 +472,10 @@ public class ReductionFormService {
     public List<ReductionFormResDTO> wardenPendingStatus(String userName, String gender, Integer year) {
         autoDeactivateAllExpiredForms();
         Integer wardenYear = resolveWardenYear(userName);
+        // A warden assigned to one year sees only that year, whatever year the request names.
+        if (wardenYear != null) {
+            year = wardenYear;
+        }
         List<ReductionForm> forms;
 
         // Apply filters based on parameters
@@ -528,7 +563,7 @@ public class ReductionFormService {
         
         log.info("Warden manual approval completed");
         
-        notificationService.createNotification(form.getStudentDetails().getRegisterNo(), "Your request has been approved by Warden.", "APPROVED", form.getFormId());
+        notifyReachedOffice(form);
         if (form.getStudentDetails().getPhoneNo() != null) {
             // WhatsApp message will be sent by batch scheduler
         }
@@ -570,6 +605,9 @@ public class ReductionFormService {
         validateApproveAction(action, "Use the dedicated reject endpoint with a rejectReason to reject a form");
         ReductionForm form = getFormOrThrow(formId);
         validateCurrentStatus(form, FormStatus.PendingOffice, "Form is not in office stage");
+        if (!form.isOfficeVerified()) {
+            throw new BadRequestException("Record the in-person verification first: the student's visit, cleared mess bill dues and the payment receipt.");
+        }
         FormStatus previousStatus = form.getCurrentStatus();
         form.setCurrentStatus(FormStatus.Approved);
         reductionFormRepo.save(form);
@@ -759,7 +797,7 @@ public class ReductionFormService {
                 activityLogRequest.setStudentName(studentDetails.getName());
                 activityLogRequest.setDepartment(studentDetails.getDepartment());
                 notificationItems.add(new NotificationService.BatchNotificationItem(
-                    studentDetails.getRegisterNo(), "Your request has been approved by Warden.", "APPROVED", form.getFormId(), "STUDENT"
+                    studentDetails.getRegisterNo(), OFFICE_VISIT_MESSAGE, OFFICE_VISIT_TYPE, form.getFormId(), "STUDENT"
                 ));
             }
             activityLogRequest.setStaffRole(Role.Warden);
@@ -869,7 +907,7 @@ public class ReductionFormService {
             activityLogs.add(activityLogRequest);
 
             for (StaffUsers warden : wardens) {
-                if ("warden".equals(warden.getUserName()) || ("warden" + form.getYear()).equals(warden.getUserName())) {
+                if (wardenCovers(warden, form.getYear())) {
                     notificationItems.add(new NotificationService.BatchNotificationItem(
                         warden.getUserName(), "New Mess Reduction Request Pending.", "NORMAL_REQUEST", form.getFormId(), "Warden"
                     ));
@@ -920,6 +958,16 @@ public class ReductionFormService {
         }
         if (forms.size() != distinctIds.size()) {
             throw new ReductionFormNotFoundException("Some form IDs were not found for the provided IDs");
+        }
+        // Nothing is approved while any selected request lacks the in-person verification,
+        // so the office never approves a part of its selection without noticing.
+        List<Long> unverified = forms.stream()
+                .filter(f -> f.isActive() && f.getCurrentStatus() == FormStatus.PendingOffice && !f.isOfficeVerified())
+                .map(ReductionForm::getFormId).sorted().toList();
+        if (!unverified.isEmpty()) {
+            throw new BadRequestException("Record the in-person verification before approving request"
+                    + (unverified.size() == 1 ? " #" : "s #")
+                    + unverified.stream().map(String::valueOf).collect(Collectors.joining(", #")) + ".");
         }
 
         List<Long> validFormIds = new ArrayList<>();
@@ -1354,6 +1402,7 @@ public class ReductionFormService {
 
         // 1. Validate payload first before modifying submission limit
         validateResubmitPayload(dto);
+        requireNoOverlapWithApproved(studentId, dto, null);
 
         // 2. Check if there is any active form for this student that is NOT rejected
         List<ReductionForm> activeForms = reductionFormRepo.findByStudentDetailsStudentIdAndIsActiveTrue(studentId);
@@ -1373,11 +1422,18 @@ public class ReductionFormService {
         autoDeactivateAllExpiredForms();
     }
 
+    /**
+     * Requests whose return day is more than four months ago are archived, not deleted: Mess
+     * Reduction no longer shows them, but they stay in the database with their history, so a
+     * reopened old mess bill still finds its approved reductions.
+     */
+    @Transactional
     public void cleanUpExpiredRequests() {
         LocalDate thresholdDate = com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate().minusMonths(4);
-        List<ReductionForm> toDelete = reductionFormRepo.findByArrivalDateBefore(thresholdDate);
-        if (!toDelete.isEmpty()) {
-            reductionFormRepo.deleteAll(toDelete);
+        int archived = reductionFormRepo.archiveArrivedBefore(thresholdDate,
+                com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDateTime());
+        if (archived > 0) {
+            log.info("{} mess reduction request(s) archived (returned before {})", archived, thresholdDate);
         }
     }
 
@@ -1416,7 +1472,7 @@ public class ReductionFormService {
         if (dto.getToDate() != null && dto.getArrivalDate().isBefore(dto.getToDate())) {
             throw new DateNotValidException("Arrival Date must be greater than or equal to To Date");
         }
-        calculateTotalLeaves(dto);
+        calculateTotalLeaves(dto, getHolidayDeductionDays());
     }
 
     /** Requests a student may submit per day (DAILY_SUBMISSION_LIMIT, set in GCES Office; default 3). */
@@ -1458,14 +1514,16 @@ public class ReductionFormService {
                 .orElse(3);
     }
 
-    private long calculateTotalLeaves(ReductionFormReqDTO dto) {
-        LocalDate endDate = dto.getToDate() != null ? dto.getToDate() : dto.getArrivalDate();
-        long inclusiveDays = ChronoUnit.DAYS.between(dto.getLeaveDate(), endDate) + 1;
-        int n = getHolidayDeductionDays();
-        if (inclusiveDays > n) {
-            return inclusiveDays - n;
+    /**
+     * Reduced days: the days between the leaving day and the arrival day (both of
+     * which are billed) minus the deduction n. See utils.ReducedDays.
+     */
+    private long calculateTotalLeaves(ReductionFormReqDTO dto, int n) {
+        long reduced = com.hostel.MessReduction.utils.ReducedDays.reduced(dto.getLeaveDate(), dto.getToDate(), dto.getArrivalDate(), n);
+        if (reduced > 0) {
+            return reduced;
         }
-        throw new TotalLeaveDateCountException("Leave duration must be more than " + n + " days to apply for mess reduction");
+        throw new TotalLeaveDateCountException("Mess reduction needs more than " + n + " days between the day you leave and the day you return (both of those days are billed).");
     }
 
     private void validateBulkRequest(List<Long> formIds) {
@@ -1503,29 +1561,160 @@ public class ReductionFormService {
         if (!Objects.equals(form.getCurrentStatus(), expectedStatus)) {
             throw new InvalidStatusException(message);
         }
+        if (PENDING_STATUSES.contains(expectedStatus) && isPastLeavingDay(form)) {
+            throw new InvalidStatusException("This request expired at the end of its leaving day (" + form.getLeaveDate()
+                    + ") because it was not fully approved by then.");
+        }
+    }
+
+    private static boolean isPastLeavingDay(ReductionForm form) {
+        return form.getLeaveDate() != null
+                && form.getLeaveDate().isBefore(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate());
+    }
+
+    /**
+     * Refuses a request when nobody holds the deputy warden responsibility for the
+     * student's hostel and year: it would wait in a queue no one reviews. Skipped when the
+     * central identity tables are not configured.
+     */
+    private void requireDeputyWarden(Gender gender, Integer year) {
+        String reason = deputyWardenGapReason(gender, year);
+        if (reason != null) throw new BadRequestException(reason);
+    }
+
+    /** Why a student of this hostel and year cannot apply now, or null. */
+    public String deputyWardenGapReason(Gender gender, Integer year) {
+        if (centralIdentityService == null || gender == null || year == null || !centralIdentityService.isAvailable()) return null;
+        if (!centralIdentityService.holdersOf("DEPUTY_WARDEN", gender.name(), year).isEmpty()) return null;
+        return "Mess reduction requests cannot be sent now: no deputy warden is assigned for "
+                + (gender == Gender.FEMALE ? "Girls" : "Boys") + " hostel, Year " + year + ". Please contact the hostel office.";
+    }
+
+    /**
+     * Refuses a request whose stay away overlaps an approved one of the same student. The
+     * leaving and arrival days themselves may touch (arrive in the morning, leave again).
+     */
+    private void requireNoOverlapWithApproved(Long studentId, ReductionFormReqDTO dto, Long exceptFormId) {
+        if (dto.getLeaveDate() == null || dto.getArrivalDate() == null) return;
+        for (ReductionForm f : reductionFormRepo.findByStudentDetailsStudentId(studentId)) {
+            if (f.getCurrentStatus() != FormStatus.Approved || f.isDeletedByStudent()) continue;
+            if (exceptFormId != null && exceptFormId.equals(f.getFormId())) continue;
+            if (f.getLeaveDate() == null || f.getArrivalDate() == null) continue;
+            if (dto.getLeaveDate().isBefore(f.getArrivalDate()) && dto.getArrivalDate().isAfter(f.getLeaveDate())) {
+                throw new BadRequestException("These dates overlap your approved request #" + f.getFormId() + " ("
+                        + f.getLeaveDate() + " to " + f.getArrivalDate() + "). Choose dates outside it.");
+            }
+        }
+    }
+
+    /**
+     * Expires every request still waiting for approval after the end of its leaving day
+     * (midnight, hostel time), and tells the student. Run every minute and on start-up.
+     * Returns how many expired.
+     */
+    @Transactional
+    public int expireOverdueRequests() {
+        java.time.LocalDate today = com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate();
+        int n = 0;
+        for (ReductionForm form : reductionFormRepo.findByCurrentStatusInAndIsActiveTrue(PENDING_STATUSES)) {
+            if (form.getLeaveDate() == null || !form.getLeaveDate().isBefore(today)) continue;
+            FormStatus previous = form.getCurrentStatus();
+            form.setCurrentStatus(FormStatus.Expired);
+            form.setActive(false);
+            reductionFormRepo.save(form);
+            saveFormHistory(form, "Expired", previous, FormStatus.Expired, "system",
+                    "Not fully approved by the end of the leaving day (" + form.getLeaveDate() + ")");
+            if (form.getStudentDetails() != null) {
+                notificationService.createNotification(form.getStudentDetails().getRegisterNo(),
+                        "Your mess reduction request (" + form.getLeaveDate() + " to " + form.getArrivalDate()
+                                + ") expired: it was not fully approved by the end of your leaving day. You can send a new request.",
+                        "EXPIRED", form.getFormId());
+            }
+            n++;
+        }
+        if (n > 0) log.info("{} mess reduction request(s) expired at the end of their leaving day", n);
+        return n;
+    }
+
+    /**
+     * After a promotion, requests still waiting move with the student: their year follows the
+     * hostel records, and one waiting for a deputy warden goes to the new year's deputy
+     * warden, who is told. Run every few minutes and on start-up. Returns how many moved.
+     */
+    @Transactional
+    public int forwardPendingAfterPromotion() {
+        if (centralIdentityService == null || !centralIdentityService.isAvailable()) return 0;
+        int n = 0;
+        for (ReductionForm form : reductionFormRepo.findByCurrentStatusInAndIsActiveTrue(PENDING_STATUSES)) {
+            StudentDetails st = form.getStudentDetails();
+            if (st == null || st.getGender() == null) continue;
+            Integer now = centralIdentityService.currentYearByRegisterNo(st.getRegisterNo()).orElse(null);
+            if (now == null || now < 1 || now > 4 || now.equals(form.getYear())) continue;
+            Integer before = form.getYear();
+            form.setYear(now);
+            String note = "Student promoted from year " + before + " to year " + now;
+            if (form.getCurrentStatus() == FormStatus.PendingDeputyWarden) {
+                form.setAssignedDeputyWarden(resolveAssignedDeputyWarden(st.getGender(), now));
+                note += "; forwarded to " + (st.getGender() == Gender.FEMALE ? "Girls" : "Boys") + " hostel, Year " + now + " deputy warden";
+            }
+            reductionFormRepo.save(form);
+            saveFormHistory(form, "Forwarded after promotion", form.getCurrentStatus(), form.getCurrentStatus(), "system", note);
+            if (form.getCurrentStatus() == FormStatus.PendingDeputyWarden) {
+                sendWorkflowNotifications(form);
+            }
+            n++;
+        }
+        if (n > 0) log.info("{} waiting mess reduction request(s) moved to the students' new year", n);
+        return n;
+    }
+
+    /**
+     * Once a day: each staff member is told in the GCES Hostel app how many requests wait
+     * for them (deputy warden, warden and hostel office queues). Queues with none are skipped.
+     */
+    public void sendDailyStaffSummary() {
+        String today = com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate().toString();
+        List<ReductionForm> pending = reductionFormRepo.findByCurrentStatusInAndIsActiveTrue(PENDING_STATUSES);
+        for (StaffUsers position : staffUsersRepo.findAll()) {
+            if (position.getRole() == null) continue;
+            long count = switch (position.getRole()) {
+                case DeputyWarden -> pending.stream().filter(f -> f.getCurrentStatus() == FormStatus.PendingDeputyWarden
+                        && position.getUserName().equals(f.getAssignedDeputyWarden())).count();
+                case Warden -> pending.stream().filter(f -> f.getCurrentStatus() == FormStatus.PendingWarden
+                        && (position.getYear() == null || position.getYear().equals(f.getYear()))).count();
+                case Office -> pending.stream().filter(f -> f.getCurrentStatus() == FormStatus.PendingOffice).count();
+                default -> 0;
+            };
+            if (count == 0) continue;
+            String message = count == 1 ? "1 mess reduction request is waiting for your approval."
+                    : count + " mess reduction requests are waiting for your approval.";
+            notificationService.notifyPositionHolders(position, "DAILY_SUMMARY", "Mess Reduction: requests waiting",
+                    message + " Requests not approved by the end of their leaving day expire.", "daily:" + today);
+        }
     }
 
     private boolean isRejectedStatus(FormStatus status) {
         return status == FormStatus.RejectedWarden || status == FormStatus.RejectedDeputyWarden || status == FormStatus.RejectedOffice;
     }
 
+    /** The year a warden position reviews, or null when it reviews all years. */
     private Integer resolveWardenYear(String userName) {
-        if (userName != null) {
-            Optional<StaffUsers> staffOpt = staffUsersRepo.findByUserName(userName);
-            if (staffOpt.isPresent() && staffOpt.get().getRole() == Role.Warden) {
-                return staffOpt.get().getYear();
-            }
+        return positionWithRole(userName, Role.Warden).getYear();
+    }
+
+    /** A warden position with no year covers all years. */
+    private static boolean wardenCovers(StaffUsers warden, Integer year) {
+        return warden.getYear() == null || warden.getYear().equals(year);
+    }
+
+    /** The position the session works in, if it has the given role; otherwise the user is refused. */
+    private StaffUsers positionWithRole(String userName, Role role) {
+        if (userName == null) {
+            throw new UnauthorizedUserException("Unauthorized user");
         }
-        if ("warden".equals(userName)) {
-            return null;
-        }
-        return switch (userName) {
-            case "warden1" -> 1;
-            case "warden2" -> 2;
-            case "warden3" -> 3;
-            case "warden4" -> 4;
-            default -> throw new UnauthorizedUserException("Unauthorized user");
-        };
+        return staffUsersRepo.findByUserName(userName)
+                .filter(p -> p.getRole() == role)
+                .orElseThrow(() -> new UnauthorizedUserException("Unauthorized user"));
     }
 
     private void validateWardenYear(ReductionForm form, Integer year) {
@@ -1535,25 +1724,24 @@ public class ReductionFormService {
     }
 
     private int resolveDeputyWardenYear(String userName) {
-        if (userName != null) {
-            Optional<StaffUsers> staffOpt = staffUsersRepo.findByUserName(userName);
-            if (staffOpt.isPresent() && staffOpt.get().getRole() == Role.DeputyWarden && staffOpt.get().getYear() != null) {
-                return staffOpt.get().getYear();
-            }
+        StaffUsers position = positionWithRole(userName, Role.DeputyWarden);
+        if (position.getYear() == null) {
+            throw new UnauthorizedUserException("Unauthorized user");
         }
-        validateDeputyWardenUser(userName);
-        if (userName != null && userName.matches("deputyWarden[1-8]")) {
-            int deputyNumber = Integer.parseInt(userName.substring("deputyWarden".length()));
-            return deputyNumber > 4 ? deputyNumber - 4 : deputyNumber;
-        }
-        return 1;
+        return position.getYear();
     }
 
     private String resolveAssignedDeputyWarden(Gender gender, Integer year) {
         if (gender == null || year == null) {
             throw new BadRequestException("Student gender and year are required for deputy warden routing");
         }
-        return staffUsersRepo.findByRoleAndGenderAndYear(Role.DeputyWarden, gender, year)
+        // The queue for the student's hostel and year; it is created the first time it is needed,
+        // so the request waits there until the office assigns a deputy warden in GCES Office.
+        if (staffPositionService != null) {
+            return staffPositionService.deputyQueue(gender, year).getUserName();
+        }
+        return staffUsersRepo.findByRoleAndGenderAndYearOrderByUserIdAsc(Role.DeputyWarden, gender, year).stream()
+                .findFirst()
                 .map(StaffUsers::getUserName)
                 .orElseThrow(() -> new BadRequestException("Unable to assign a deputy warden for the given gender and year"));
     }
@@ -1565,29 +1753,61 @@ public class ReductionFormService {
     }
 
     private void validateDeputyWardenUser(String userName) {
-        if (userName == null) {
-            throw new UnauthorizedUserException("Unauthorized user");
+        positionWithRole(userName, Role.DeputyWarden);
+    }
+
+    static final String OFFICE_VISIT_TYPE = "OFFICE_VISIT";
+    /** Stored in mr_app_notification.message, which holds at most 255 characters. */
+    static final String OFFICE_VISIT_MESSAGE = "Your request is now with the hostel office. Visit the office in person with your latest mess bill payment receipt for the final check; approval is given only after it. If your mess reduction falls during your examinations, also bring your hall ticket.";
+
+    /** The request reached the hostel office: the student must now come in person with the receipt. */
+    private void notifyReachedOffice(ReductionForm form) {
+        if (form.getStudentDetails() == null) return;
+        notificationService.createNotification(form.getStudentDetails().getRegisterNo(), OFFICE_VISIT_MESSAGE, OFFICE_VISIT_TYPE, form.getFormId());
+    }
+
+    /**
+     * Records what the officer checked in person for a request waiting for the office:
+     * the visit, cleared mess bill dues and the payment receipt. Each save replaces the
+     * last one and is kept in the request history with the officer's name.
+     */
+    public ReductionFormResDTO recordOfficeVerification(Long formId, OfficeVerificationReqDTO req, String userName) {
+        validateOfficeUser(userName);
+        ReductionForm form = reductionFormRepo.findByIdForUpdate(formId)
+                .filter(ReductionForm::isActive)
+                .orElseThrow(() -> new ReductionFormNotFoundException("Form not found with id: " + formId));
+        validateCurrentStatus(form, FormStatus.PendingOffice, "Only a request waiting for the hostel office can be verified");
+        String receipt = req.getReceiptNumber() == null ? null : req.getReceiptNumber().trim();
+        String note = req.getNote() == null ? null : req.getNote().trim();
+        if (receipt != null && receipt.length() > 60) throw new BadRequestException("The receipt number is too long (60 characters at most).");
+        if (note != null && note.length() > 500) throw new BadRequestException("The note is too long (500 characters at most).");
+        if (req.isReceiptVerified() && (receipt == null || receipt.isEmpty())) {
+            throw new BadRequestException("Enter the number of the receipt you checked.");
         }
-        Optional<StaffUsers> staffOpt = staffUsersRepo.findByUserName(userName);
-        if (staffOpt.isPresent() && staffOpt.get().getRole() == Role.DeputyWarden) {
-            return;
-        }
-        if (!userName.matches("deputyWarden[1-8]")) {
-            throw new UnauthorizedUserException("Unauthorized user");
-        }
+        form.setOfficeVisitConfirmed(req.isVisitedInPerson());
+        form.setDuesCleared(req.isDuesCleared());
+        form.setReceiptVerified(req.isReceiptVerified());
+        form.setReceiptNumber(receipt == null || receipt.isEmpty() ? null : receipt);
+        form.setVerificationNote(note == null || note.isEmpty() ? null : note);
+        form.setVerifiedBy(auditName(userName));
+        form.setVerifiedAt(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDateTime());
+        reductionFormRepo.save(form);
+        String summary = String.format("Visited in person: %s. Dues cleared: %s. Receipt checked: %s%s.%s",
+                yesNo(form.isOfficeVisitConfirmed()), yesNo(form.isDuesCleared()), yesNo(form.isReceiptVerified()),
+                form.getReceiptNumber() != null ? " (" + form.getReceiptNumber() + ")" : "",
+                form.getVerificationNote() != null ? " Note: " + form.getVerificationNote() : "");
+        saveFormHistory(form, "Office verification recorded", FormStatus.PendingOffice, FormStatus.PendingOffice, userName,
+                summary.length() > 1000 ? summary.substring(0, 1000) : summary);
+        notifyStudentTrackingUpdate(form, form.isOfficeVerified() ? "Verified at the hostel office" : "Office verification updated");
+        return ReductionFormMapper.mapToReductionFormResDTO(form);
+    }
+
+    private static String yesNo(boolean b) {
+        return b ? "yes" : "no";
     }
 
     private void validateOfficeUser(String userName) {
-        if (userName == null) {
-            throw new UnauthorizedUserException("Unauthorized user");
-        }
-        Optional<StaffUsers> staffOpt = staffUsersRepo.findByUserName(userName);
-        if (staffOpt.isPresent() && staffOpt.get().getRole() == Role.Office) {
-            return;
-        }
-        if (!"office".equals(userName)) {
-            throw new UnauthorizedUserException("Unauthorized user");
-        }
+        positionWithRole(userName, Role.Office);
     }
 
     public AutoAcceptSettings getAutoAcceptSettings(String username) {
@@ -1595,7 +1815,9 @@ public class ReductionFormService {
                 .orElseGet(() -> {
                     AutoAcceptSettings defaultSettings = new AutoAcceptSettings();
                     defaultSettings.setUsername(username);
-                    defaultSettings.setRole(username.startsWith("deputy") ? "DEPUTY_WARDEN" : "WARDEN");
+                    defaultSettings.setRole(staffUsersRepo.findByUserName(username)
+                            .filter(p -> p.getRole() == Role.DeputyWarden).isPresent()
+                            ? "DEPUTY_WARDEN" : "WARDEN");
                     defaultSettings.setEnabled(false);
                     defaultSettings.setFromDate(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate());
                     defaultSettings.setToDate(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate());
@@ -1772,17 +1994,21 @@ public class ReductionFormService {
     }
 
     private boolean checkAndApplyAutoAcceptForWarden(ReductionForm form) {
-        String yearWarden = "warden" + form.getYear();
-        
-        Optional<AutoAcceptSettings> wardenSettingOpt = autoAcceptSettingsRepo.findByUsername(yearWarden);
-        if (wardenSettingOpt.isEmpty() || !wardenSettingOpt.get().isEnabled()) {
-            wardenSettingOpt = autoAcceptSettingsRepo.findByUsername("warden");
-        }
-        
+        // The year's own warden queue first, then the all-years queue: the first one with
+        // Auto Accept switched on decides.
+        List<StaffUsers> covering = new java.util.ArrayList<>(
+                staffUsersRepo.findByRoleAndYearOrderByUserIdAsc(Role.Warden, form.getYear()));
+        covering.addAll(staffUsersRepo.findByRoleAndYearIsNullOrderByUserIdAsc(Role.Warden));
+        Optional<AutoAcceptSettings> wardenSettingOpt = covering.stream()
+                .map(w -> autoAcceptSettingsRepo.findByUsername(w.getUserName()))
+                .flatMap(Optional::stream)
+                .filter(AutoAcceptSettings::isEnabled)
+                .findFirst();
+
         if (wardenSettingOpt.isEmpty()) {
             return false;
         }
-        
+
         AutoAcceptSettings settings = wardenSettingOpt.get();
         if (!settings.isEnabled() || !isWithinDateRange(settings) || !isMatchingDepartmentAndYear(settings, form)) {
             return false;
@@ -1827,8 +2053,8 @@ public class ReductionFormService {
             log.error("[AUTO_ACCEPT] FAILED to save AuditLog for formId={}: {}", form.getFormId(), e.getMessage(), e);
         }
         
-        // WhatsApp notification will be sent by batch scheduler
-        
+        notifyReachedOffice(form);
+
         return true;
     }
 
@@ -1849,6 +2075,7 @@ public class ReductionFormService {
                 List.of(FormStatus.PendingDeputyWarden, FormStatus.PendingWarden)
         );
         for (ReductionForm form : pendingForms) {
+            if (isPastLeavingDay(form)) continue; // expires instead; never auto-approved late
             try {
                 processAutoAcceptIfApplicable(form);
             } catch (Exception e) {
@@ -1899,6 +2126,8 @@ public class ReductionFormService {
             currentStage = "COMPLETED";
         } else if (form.getCurrentStatus().name().startsWith("Rejected")) {
             currentStage = "REJECTED";
+        } else if (form.getCurrentStatus() == FormStatus.Expired) {
+            currentStage = "EXPIRED";
         } else if (form.getCurrentStatus() == FormStatus.PendingOffice) {
             currentStage = "OFFICE";
         } else if (form.getCurrentStatus() == FormStatus.PendingWarden) {

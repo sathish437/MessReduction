@@ -31,7 +31,9 @@ export default function useReviewQueue(role, { serverGender = "ALL", serverYear 
   const [processingIds, setProcessingIds] = useState(() => new Set());
   const bulk = useBulkOperation();
   const username = getCookie("staffUsername");
-  const scope = useMemo(() => (role.key === "deputy" ? deputyScope(username) : null), [role.key, username]);
+  // username is a dependency so a switch to another position re-reads its stored scope.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const scope = useMemo(() => (role.key === "deputy" ? deputyScope() : null), [role.key, username]);
   const firstLoad = useRef(true);
 
   const inScope = useCallback(
@@ -195,10 +197,20 @@ export default function useReviewQueue(role, { serverGender = "ALL", serverYear 
     }
   };
 
+  /** Replaces one request with the server's copy (for example after the office records a verification). */
+  const updateRequest = useCallback(
+    (dto) => {
+      if (!dto || dto.formId == null) return;
+      setRequests((prev) => prev.map((r) => (r.id === dto.formId ? normalise({ ...r, ...dto }, r.currentStatus) : r)));
+    },
+    []
+  );
+
   return {
     username,
     scope,
     requests,
+    updateRequest,
     counts,
     yearCounts,
     loading,

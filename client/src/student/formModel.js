@@ -1,18 +1,15 @@
-// The reasons students could already choose from; "Other" asks for a description.
+// The reasons students choose from (same list as the hostel app); "Others" asks for a description.
 export const REASONS = [
+  "Study holidays",
+  "Exam holidays",
+  "Medical leave",
   "Going to home",
-  "Going to hospital",
-  "Attending symposium",
-  "Attending conference",
-  "Attending workshop",
-  "Industrial visit",
   "Sports event",
 ];
-export const OTHER = "Other";
+export const OTHER = "Others";
 
+// Year and room are not on the form: the server takes them from the hostel records.
 export const EMPTY_FORM = {
-  year: "",
-  room: "",
   leaveDate: "",
   leaveTime: "",
   arrivalDate: "",
@@ -22,25 +19,19 @@ export const EMPTY_FORM = {
   additionalRemarks: "",
 };
 
-/** Builds form values from an existing request (for edit and resubmit, or to prefill year and room). */
-export function formFromRequest(req, { schedule = true } = {}) {
+/** Builds form values from an existing request, to correct and resubmit it. */
+export function formFromRequest(req) {
   if (!req) return { ...EMPTY_FORM };
   const known = REASONS.includes(req.reason);
   return {
     ...EMPTY_FORM,
-    year: req.year ? String(req.year) : "",
-    room: req.roomNo != null ? String(req.roomNo) : "",
-    ...(schedule
-      ? {
-          leaveDate: req.leaveDate || "",
-          leaveTime: (req.leaveTime || "").slice(0, 5),
-          arrivalDate: req.arrivalDate || "",
-          arrivalTime: (req.arrivalTime || "").slice(0, 5),
-          reason: req.reason ? (known ? req.reason : OTHER) : "",
-          otherReason: req.reason && !known ? req.reason : "",
-          additionalRemarks: req.additionalRemarks || "",
-        }
-      : {}),
+    leaveDate: req.leaveDate || "",
+    leaveTime: (req.leaveTime || "").slice(0, 5),
+    arrivalDate: req.arrivalDate || "",
+    arrivalTime: (req.arrivalTime || "").slice(0, 5),
+    reason: req.reason ? (known ? req.reason : OTHER) : "",
+    otherReason: req.reason && !known ? req.reason : "",
+    additionalRemarks: req.additionalRemarks || "",
   };
 }
 

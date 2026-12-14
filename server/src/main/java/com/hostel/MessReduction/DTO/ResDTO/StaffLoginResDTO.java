@@ -19,8 +19,11 @@ public class StaffLoginResDTO {
     private String positionLabel;
     /** Every position this person may switch to: [{position, role, label}]. */
     private java.util.List<java.util.Map<String, String>> positions;
+    /** Scope of the position: hostel (MALE/FEMALE) and year; null where the role has none. */
+    private String gender;
+    private Integer year;
 
     public StaffLoginResDTO(String token, String username, Role role) {
-        this(token, username, role, null, null, null, java.util.List.of());
+        this(token, username, role, null, null, null, java.util.List.of(), null, null);
     }
 }

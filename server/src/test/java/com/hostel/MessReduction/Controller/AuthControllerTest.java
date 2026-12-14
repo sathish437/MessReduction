@@ -2,11 +2,9 @@ package com.hostel.MessReduction.Controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.hostel.MessReduction.DTO.ReqDTO.HostelVerifyReqDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.SsoExchangeReqDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.StudentLoginReqDTO;
 import com.hostel.MessReduction.DTO.ResDTO.AuthResponseDTO;
-import com.hostel.MessReduction.DTO.ResDTO.HostelVerifyResDTO;
 import com.hostel.MessReduction.Service.HostelSsoService;
 import com.hostel.MessReduction.Service.StudentAuthService;
 import com.hostel.MessReduction.Service.StudentVerificationService;
@@ -55,35 +53,6 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("WF-HAPPY-01 Step 1: POST /api/auth/verify-hostel successfully verifies student credentials")
-    void testVerifyHostel_Success() throws Exception {
-        HostelVerifyReqDTO req = new HostelVerifyReqDTO();
-        req.setRegisterNo("730421104001");
-        req.setPassword("hostelPass123");
-
-        HostelVerifyResDTO res = HostelVerifyResDTO.builder()
-                .verified(true)
-                .name("Sathish Kumar")
-                .registerNo("730421104001")
-                .rollNo("21CS001")
-                .emailId("sathish@gmail.com")
-                .department("CSE")
-                .currentYear(3)
-                .gender("MALE")
-                .build();
-
-        when(studentVerificationService.verifyHostelCredentials(any(HostelVerifyReqDTO.class))).thenReturn(res);
-
-        mockMvc.perform(post("/api/auth/verify-hostel")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.verified").value(true))
-                .andExpect(jsonPath("$.name").value("Sathish Kumar"))
-                .andExpect(jsonPath("$.registerNo").value("730421104001"));
-    }
-
-    @Test
     @DisplayName("WF-HAPPY-01 Step 2: GET /api/auth/hostel-verification-status returns status")
     void testGetHostelVerificationStatus() throws Exception {
         when(studentVerificationService.isEnabled()).thenReturn(true);
@@ -94,31 +63,12 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("WF-HAPPY-01 Step 3: verifyHostel returns pre-filled details for registration")
-    void testVerifyHostel_PrefilledDetails() throws Exception {
-        HostelVerifyReqDTO req = new HostelVerifyReqDTO();
-        req.setRegisterNo("730421104002");
-        req.setPassword("password123");
-
-        HostelVerifyResDTO res = HostelVerifyResDTO.builder()
-                .verified(true)
-                .name("Arun Kumar")
-                .registerNo("730421104002")
-                .rollNo("21CS002")
-                .emailId("arun@gmail.com")
-                .department("CSE")
-                .currentYear(4)
-                .gender("MALE")
-                .build();
-
-        when(studentVerificationService.verifyHostelCredentials(any(HostelVerifyReqDTO.class))).thenReturn(res);
-
+    @DisplayName("POST /api/auth/verify-hostel is removed: credentials are not passed through")
+    void verifyHostelEndpointIsGone() throws Exception {
         mockMvc.perform(post("/api/auth/verify-hostel")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("Arun Kumar"))
-                .andExpect(jsonPath("$.department").value("CSE"));
+                        .content("{\"registerNo\":\"730421104001\",\"password\":\"x\"}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test

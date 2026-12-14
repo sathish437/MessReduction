@@ -81,7 +81,7 @@ public class StudentAuthService {
                 logger.warn("Student login failed: account disabled for identifier '{}'", identifier);
                 throw new InvalidCredentialsException("Your hostel account is currently disabled. Please contact the hostel office.");
             }
-            if (!isStudentAccount(hostelUser.getRole(), false)) {
+            if (!isStudentAccount(hostelUser.getRole(), hasStudentRecord(hostelUser.getId()))) {
                 logger.warn("Student login failed: non-student role '{}' for identifier '{}'", hostelUser.getRole(), identifier);
                 throw new InvalidCredentialsException("Only student accounts can sign in here.");
             }
@@ -156,7 +156,7 @@ public class StudentAuthService {
                 logger.warn("Student SSO failed: account disabled for identifier '{}'", trimmed);
                 throw new InvalidCredentialsException("Your hostel account is currently disabled. Please contact the hostel office.");
             }
-            if (!isStudentAccount(hostelUser.getRole(), false)) {
+            if (!isStudentAccount(hostelUser.getRole(), hasStudentRecord(hostelUser.getId()))) {
                 logger.warn("Student SSO failed: non-student role '{}' for identifier '{}'", hostelUser.getRole(), trimmed);
                 throw new InvalidCredentialsException("Only student accounts can sign in here.");
             }
@@ -168,20 +168,24 @@ public class StudentAuthService {
         return issueAuthResponseForVerifiedStudent(trimmed, fetched, null);
     }
 
+    /**
+     * Only accounts with a student record in GCES Hostel sign in as students. A role alone
+     * does not decide it: staff accounts and the developer administrator's staff account
+     * have no student record, and staff roles are refused even if one existed.
+     */
     private boolean isStudentAccount(String role, boolean isStudentRow) {
-        if (isStudentRow) {
-            return true;
+        if (!isStudentRow) {
+            return false;
         }
         if (role == null || role.isBlank()) {
             return true;
         }
-        String normalized = role.trim().toUpperCase();
-        return normalized.equals("STUDENT")
-                || normalized.equals("NONE")
-                || normalized.equals("NORMAL")
-                || normalized.equals("HEAD")
-                || normalized.equals("HEAD_DEPT")
-                || normalized.equals("DEV_ADMIN");
+        return !role.trim().toUpperCase().startsWith("STAFF_");
+    }
+
+    private boolean hasStudentRecord(String userId) {
+        return userId != null && (hostelStudentRepository.findByUserId(userId).isPresent()
+                || hostelStudentRepository.findById(userId).isPresent());
     }
 
     private HostelVerifyResDTO toHostelVerifyResDTO(HostelDbReadService.HostelUserRecord rec) {

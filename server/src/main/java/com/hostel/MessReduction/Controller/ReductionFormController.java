@@ -82,7 +82,15 @@ public class ReductionFormController {
             }
             java.util.Map<String, Object> response = reductionFormService.getStudentProfileWithForms(studentId);
             // Department, year and room come from the hostel records; the request form shows them read-only.
-            response.put("hostel", hostelPlacementService.view(centralUserId));
+            java.util.Map<String, Object> hostel = hostelPlacementService.view(centralUserId);
+            if (hostel.get("blockedReason") == null && hostel.get("year") instanceof Integer year) {
+                // No deputy warden for this hostel and year: requests would wait with no one to review them.
+                Object gender = response.get("gender");
+                if (gender instanceof com.hostel.MessReduction.Entity.Gender g) {
+                    hostel.put("blockedReason", reductionFormService.deputyWardenGapReason(g, year));
+                }
+            }
+            response.put("hostel", hostel);
             logger.info("Response successfully mapped and returning 200 OK");
             return ResponseEntity.ok(response);
         } catch (com.hostel.MessReduction.CustomException.StudentNotFoundException e) {

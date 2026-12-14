@@ -22,6 +22,12 @@ public class FirebaseNotificationService {
     private final FirebaseConfig firebaseConfig;
     private final FcmTokenRepository fcmTokenRepository;
     private final StudentDetailsRepo studentDetailsRepo;
+    private com.hostel.MessReduction.Repo.StaffUsersRepo staffUsersRepo;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setStaffUsersRepo(com.hostel.MessReduction.Repo.StaffUsersRepo staffUsersRepo) {
+        this.staffUsersRepo = staffUsersRepo;
+    }
 
     public FirebaseNotificationService(FirebaseConfig firebaseConfig,
                                        FcmTokenRepository fcmTokenRepository,
@@ -44,8 +50,15 @@ public class FirebaseNotificationService {
     /**
      * Send an FCM notification to a list of usernames asynchronously.
      */
-    public void sendNotificationToUsers(List<String> usernames, String title, String body, Map<String, String> data) {
-        if (usernames == null || usernames.isEmpty()) {
+    public void sendNotificationToUsers(List<String> requested, String title, String body, Map<String, String> data) {
+        if (requested == null || requested.isEmpty()) {
+            return;
+        }
+        // Mess Reduction push is for students only. Staff receive every notice in the GCES Hostel app.
+        final List<String> usernames = requested.stream()
+                .filter(u -> u != null && (staffUsersRepo == null || staffUsersRepo.findByUserName(u).isEmpty()))
+                .toList();
+        if (usernames.isEmpty()) {
             return;
         }
 

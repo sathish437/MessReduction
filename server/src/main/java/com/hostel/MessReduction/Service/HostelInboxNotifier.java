@@ -18,6 +18,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -83,24 +84,64 @@ public class HostelInboxNotifier {
         }
     }
 
+    /**
+     * A notice for staff (a request waiting in their queue, the daily summary), delivered to
+     * the GCES Hostel app of each account in [userIds] (users.id), where staff receive all
+     * their notifications. Tapping it opens Mess Reduction. Signed like the student notice,
+     * with the prefix GCES_STAFF_NOTICE_V1 and the header X-Gces-App: MESS_REDUCTION.
+     * [dedupeKey] makes a repeat of the same notice a no-op.
+     */
+    public void sendToStaff(List<String> userIds, String kind, String title, String message, String dedupeKey) {
+        if (!isConfigured() || userIds == null || userIds.isEmpty() || message == null) return;
+        Map<String, Object> notice = new LinkedHashMap<>();
+        notice.put("app", "MESS_REDUCTION");
+        notice.put("userIds", userIds);
+        notice.put("kind", kind == null ? "UPDATE" : kind);
+        notice.put("title", title == null ? "Mess Reduction" : title);
+        notice.put("message", message);
+        notice.put("dedupeKey", dedupeKey);
+        Runnable send = () -> CompletableFuture.runAsync(() -> post(notice, "/api/internal/staff-notice", STAFF_PREFIX), executor);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    send.run();
+                }
+            });
+        } else {
+            send.run();
+        }
+    }
+
+    static final String STAFF_PREFIX = "GCES_STAFF_NOTICE_V1";
+
     private void post(Map<String, Object> notice) {
+        post(notice, "/api/internal/mess-reduction/student-notice", PREFIX);
+    }
+
+    private void post(Map<String, Object> notice, String path, String prefix) {
         try {
             String body = objectMapper.writeValueAsString(notice);
             String ts = String.valueOf(Instant.now().getEpochSecond());
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.set("X-Gces-Timestamp", ts);
-            headers.set("X-Gces-Signature", sign(secret, ts, body));
-            restTemplate.postForEntity(apiUrl + "/api/internal/mess-reduction/student-notice", new HttpEntity<>(body, headers), String.class);
+            headers.set("X-Gces-App", "MESS_REDUCTION");
+            headers.set("X-Gces-Signature", sign(secret, ts, body, prefix));
+            restTemplate.postForEntity(apiUrl + path, new HttpEntity<>(body, headers), String.class);
         } catch (Exception e) {
             log.warn("Mess Reduction notice for form {} could not be sent to the GCES Hostel app: {}", notice.get("formId"), e.getMessage());
         }
     }
 
     static String sign(String secret, String ts, String body) throws Exception {
+        return sign(secret, ts, body, PREFIX);
+    }
+
+    static String sign(String secret, String ts, String body, String prefix) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-        byte[] out = mac.doFinal((PREFIX + "\n" + ts + "\n" + body).getBytes(StandardCharsets.UTF_8));
+        byte[] out = mac.doFinal((prefix + "\n" + ts + "\n" + body).getBytes(StandardCharsets.UTF_8));
         StringBuilder sb = new StringBuilder(out.length * 2);
         for (byte b : out) sb.append(String.format("%02x", b & 0xff));
         return sb.toString();

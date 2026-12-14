@@ -36,6 +36,9 @@ import org.hibernate.annotations.CreationTimestamp;
         @Index(name = "idx_rf_dates", columnList = "leave_date, arrival_date"),
         @Index(name = "idx_rf_submitted_at", columnList = "submitted_at")
 })
+// Archived requests (more than four months after the return) are kept for billing and audit,
+// and hidden from Mess Reduction as the old clean-up hid them by deleting.
+@org.hibernate.annotations.SQLRestriction("archived_at IS NULL")
 public class ReductionForm {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -117,6 +120,10 @@ public class ReductionForm {
 
     @Column
     private LocalDateTime deletedAt;
+
+    /** When the request was archived; archived requests are not shown in Mess Reduction. */
+    @Column(name = "archived_at")
+    private LocalDateTime archivedAt;
 
     @CreationTimestamp
     @Column(updatable = false)

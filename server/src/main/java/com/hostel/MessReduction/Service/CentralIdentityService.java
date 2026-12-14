@@ -101,6 +101,48 @@ public class CentralIdentityService {
         return rows.stream().findFirst();
     }
 
+    /**
+     * Enabled staff accounts (users.id) that hold the MessReduction responsibility of a
+     * position: a deputy warden of one hostel and year, a warden of one year or of all years
+     * (year null), the hostel office or the administrator. Empty when nobody holds it.
+     */
+    public List<String> holdersOf(String centralRole, String gender, Integer year) {
+        if (centralRole == null) return List.of();
+        StringBuilder sql = new StringBuilder("""
+                SELECT DISTINCT r.user_id FROM staff_app_roles r JOIN users u ON u.id = r.user_id
+                WHERE r.app = ? AND r.role = ? AND r.revoked_at IS NULL AND u.is_enabled = true
+                  AND (u.disabled_until IS NULL OR u.disabled_until < now())""");
+        List<Object> args = new java.util.ArrayList<>(List.of(APP, centralRole));
+        switch (centralRole) {
+            case "DEPUTY_WARDEN" -> {
+                if (gender == null || year == null) return List.of();
+                sql.append(" AND UPPER(r.gender) = ? AND r.year = ?");
+                args.add(gender.toUpperCase(java.util.Locale.ROOT));
+                args.add(year);
+            }
+            case "WARDEN" -> {
+                if (year == null) {
+                    sql.append(" AND (r.year IS NULL OR r.year = 0)");
+                } else {
+                    sql.append(" AND r.year = ?");
+                    args.add(year);
+                }
+            }
+            default -> { }
+        }
+        sql.append(" ORDER BY r.user_id");
+        return jdbc.queryForList(sql.toString(), String.class, args.toArray());
+    }
+
+    /** A student's current year in the hostel records, by register number (changes on promotion). */
+    public Optional<Integer> currentYearByRegisterNo(String registerNo) {
+        if (registerNo == null || registerNo.isBlank()) return Optional.empty();
+        return jdbc.query("""
+                SELECT s.year FROM users u JOIN students s ON s.user_id = u.id
+                WHERE TRIM(CAST(u.register_number AS text)) = ? AND s.year IS NOT NULL LIMIT 1""",
+                (rs, i) -> rs.getInt(1), registerNo.trim()).stream().findFirst();
+    }
+
     /** Active MessReduction responsibilities of a person. */
     public List<Assignment> activeAssignments(String userId) {
         return jdbc.query(

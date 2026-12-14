@@ -86,6 +86,11 @@ public class PushNotificationService {
     }
 
     public void sendPushNotification(String username, String title, String message, String redirectUrl, Long requestId) {
+        // Browser push is for students only. Staff receive every notice in the GCES Hostel app.
+        if (username == null || (staffUsersRepo != null && staffUsersRepo.findByUserName(username).isPresent())) {
+            log.debug("Browser push not sent to {}: a staff position (staff are told in the GCES Hostel app)", username);
+            return;
+        }
         if (pushService == null) {
             log.warn("Web Push Service is not initialized. Cannot send push notification to {}", username);
             return;

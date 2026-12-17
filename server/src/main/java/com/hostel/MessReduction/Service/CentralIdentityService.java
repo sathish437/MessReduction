@@ -56,6 +56,26 @@ public class CentralIdentityService {
     /** One MESS_REDUCTION responsibility: DEPUTY_WARDEN | WARDEN | OFFICE | ADMIN with its scope. */
     public record Assignment(String role, String gender, Integer year) {}
 
+    /**
+     * The hostel office administrator account (GCES Office) is Mess Reduction's administrator
+     * and hostel office without a separate assignment, so opening Mess Reduction from GCES
+     * Office signs them straight in. Every other staff member needs responsibilities assigned
+     * in GCES Office (staff_app_roles).
+     */
+    static final String OFFICE_ADMIN_ROLE = "STAFF_ADMIN";
+    static final List<String> OFFICE_ADMIN_RESPONSIBILITIES = List.of("ADMIN", "OFFICE");
+
+    /** The assigned responsibilities, plus those the hostel office administrator always holds. */
+    static List<Assignment> withOfficeAdmin(String centralRole, List<Assignment> assigned) {
+        if (!OFFICE_ADMIN_ROLE.equalsIgnoreCase(centralRole == null ? "" : centralRole.trim())) return assigned;
+        List<Assignment> all = new java.util.ArrayList<>(assigned);
+        for (String role : OFFICE_ADMIN_RESPONSIBILITIES) {
+            Assignment a = new Assignment(role, null, null);
+            if (all.stream().noneMatch(x -> role.equalsIgnoreCase(x.role()))) all.add(a);
+        }
+        return all;
+    }
+
     private static final String USER_SELECT = """
             SELECT u.id, u.name, u.register_number, u.email, u.password, u.role, u.is_enabled,
                    u.disabled_until, u.disable_reason, u.is_profile_complete,
@@ -130,7 +150,15 @@ public class CentralIdentityService {
             }
             default -> { }
         }
-        sql.append(" ORDER BY r.user_id");
+        if (OFFICE_ADMIN_RESPONSIBILITIES.contains(centralRole)) {
+            // The hostel office administrator holds these without an assignment (see above).
+            sql.append("""
+                     UNION SELECT u.id FROM users u
+                    WHERE UPPER(u.role) = ? AND u.is_enabled = true
+                      AND (u.disabled_until IS NULL OR u.disabled_until < now())""");
+            args.add(OFFICE_ADMIN_ROLE);
+        }
+        sql.append(" ORDER BY 1");
         return jdbc.queryForList(sql.toString(), String.class, args.toArray());
     }
 
@@ -145,13 +173,16 @@ public class CentralIdentityService {
 
     /** Active MessReduction responsibilities of a person. */
     public List<Assignment> activeAssignments(String userId) {
-        return jdbc.query(
+        List<Assignment> assigned = jdbc.query(
                 "SELECT role, gender, year FROM staff_app_roles WHERE user_id = ? AND app = ? AND revoked_at IS NULL ORDER BY role, gender, year",
                 (rs, i) -> {
                     int y = rs.getInt("year");
                     return new Assignment(rs.getString("role"), rs.getString("gender"), rs.wasNull() ? null : y);
                 },
                 userId, APP);
+        String centralRole = jdbc.query("SELECT role FROM users WHERE id = ?", (rs, i) -> rs.getString(1), userId)
+                .stream().findFirst().orElse(null);
+        return withOfficeAdmin(centralRole, assigned);
     }
 
     /**

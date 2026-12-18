@@ -21,4 +21,13 @@ public class StudentResponseDTO {
     private String emailId;
     private String phoneNo;
     private Integer currentYear;
+    /** Approved requests the student has not deleted. */
+    private long approvedReductions;
+    /** Reduced days over those approved requests (the Office report's count). */
+    private long reducedDays;
+
+    public StudentResponseDTO(Long studentId, String name, String registerNo, String rollNo, String department,
+                              Gender gender, LocalDate dob, String emailId, String phoneNo, Integer currentYear) {
+        this(studentId, name, registerNo, rollNo, department, gender, dob, emailId, phoneNo, currentYear, 0, 0);
+    }
 }

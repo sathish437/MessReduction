@@ -1,13 +1,21 @@
 import { X, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
-import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  MdSearch, MdPeople, MdVisibility
-} from 'react-icons/md';
+import React, { useEffect, useState, useCallback } from 'react';
+import { motion } from 'framer-motion';
+import { MdSearch, MdPeople, MdVisibility } from 'react-icons/md';
 import apiClient from './api/apiClient';
 import { getActiveDepartments } from './api/departmentService';
 import { useDebounce } from './hooks/useDebounce';
 import Toast from './components/Toast';
+import { errorMessage, formatDate, hostelLabel, statusMeta, yearLabel } from './lib/requests';
+
+const SORTABLE_COLUMNS = [
+  { key: 'registerNo', label: 'Reg no' },
+  { key: 'name', label: 'Name' },
+  { key: 'department', label: 'Dept' },
+  { key: 'currentYear', label: 'Year' }
+];
+
+const COLUMN_COUNT = 8;
 
 const AdminStudents = () => {
   const [students, setStudents] = useState([]);
@@ -21,8 +29,20 @@ const AdminStudents = () => {
   const [selectedYear, setSelectedYear] = useState('');
   const [totalPages, setTotalPages] = useState(0);
   const [sortBy, setSortBy] = useState('studentId');
+  const [sortDir, setSortDir] = useState('desc');
   const [activeDepts, setActiveDepts] = useState([]);
 
+  // Details: one student's requests
+  const [selectedStudent, setSelectedStudent] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+
+  const [toast, setToast] = useState(null);
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 4000);
+  };
 
   useEffect(() => {
     getActiveDepartments().then(depts => {
@@ -32,31 +52,20 @@ const AdminStudents = () => {
     });
   }, []);
 
-  const [sortDir, setSortDir] = useState('desc');
-
-  // Student Details Modal
-  const [selectedStudent, setSelectedStudent] = useState(null);
-  const [showDetails, setShowDetails] = useState(false);
-
-
-
-  // Toast Notification State
-  const [toast, setToast] = useState(null);
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 4000);
+  const handleSort = (key) => {
+    if (sortBy === key) {
+      setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortBy(key);
+      setSortDir('asc');
+    }
+    setPage(0);
   };
-
 
   const fetchStudents = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({
-        page,
-        size,
-        sortBy,
-        sortDir
-      });
+      const params = new URLSearchParams({ page, size, sortBy, sortDir });
       if (debouncedSearch) params.append('search', debouncedSearch);
       if (selectedDept) params.append('department', selectedDept);
       if (selectedGender) params.append('gender', selectedGender);
@@ -66,7 +75,7 @@ const AdminStudents = () => {
       setStudents(res.data.content || []);
       setTotalPages(res.data.totalPages || 0);
     } catch (error) {
-      showToast('Error fetching students', 'error');
+      showToast(errorMessage(error, 'Students could not be loaded.'), 'error');
     } finally {
       setLoading(false);
     }
@@ -76,16 +85,33 @@ const AdminStudents = () => {
     fetchStudents();
   }, [fetchStudents]);
 
+  const openDetails = async (student) => {
+    setSelectedStudent(student);
+    setHistory([]);
+    setHistoryError('');
+    setHistoryLoading(true);
+    try {
+      const res = await apiClient.get(`/api/admin/students/${student.studentId}/reductions`);
+      setHistory(Array.isArray(res.data) ? res.data : []);
+    } catch (error) {
+      setHistoryError(errorMessage(error, 'Requests could not be loaded.'));
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const closeDetails = () => setSelectedStudent(null);
+
   return (
     <div className="flex flex-col h-full space-y-4 min-w-0 w-full relative">
-      {/* Toast Notification Panel */}
       <Toast toast={toast} onClose={() => setToast(null)} />
 
-      {/* Header Actions */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="page-title">Students</h1>
-          <p className="page-subtitle">Students as Mess Reduction knows them. Students are added, changed and removed in GCES Office; their details here are refreshed from there when they sign in.</p>
+          <h1 className="page-title">Student reductions</h1>
+          <p className="page-subtitle">
+            Each student's mess reductions. Counts and days include approved requests only. This page is read-only; changes are made in GCES Office.
+          </p>
         </div>
       </div>
 
@@ -96,10 +122,11 @@ const AdminStudents = () => {
             <MdSearch size={16} style={{ color: 'var(--theme-text-faint)' }} />
             <input
               type="text"
-              placeholder="Search name, register no, roll no or phone"
+              placeholder="Search name or register no"
+              aria-label="Search students"
               className="w-full flex-1 bg-transparent text-[13px] font-medium focus:outline-none"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setPage(0); }}
             />
           </div>
 
@@ -117,16 +144,16 @@ const AdminStudents = () => {
               ))}
             </select>
 
-            <label className="sr-only" htmlFor="student-gender-filter">Gender</label>
+            <label className="sr-only" htmlFor="student-gender-filter">Hostel</label>
             <select
               id="student-gender-filter"
               value={selectedGender}
               onChange={(e) => { setSelectedGender(e.target.value); setPage(0); }}
               className="h-9 min-h-0 py-0 text-[12px] font-medium"
             >
-              <option value="">All genders</option>
-              <option value="MALE">Male</option>
-              <option value="FEMALE">Female</option>
+              <option value="">Both hostels</option>
+              <option value="MALE">Boys hostel</option>
+              <option value="FEMALE">Girls hostel</option>
             </select>
 
             <label className="sr-only" htmlFor="student-year-filter">Year</label>
@@ -146,64 +173,52 @@ const AdminStudents = () => {
         </div>
       </div>
 
-
-      {/* Data Table Container */}
+      {/* Table */}
       <div className="panel overflow-hidden">
-        {!loading && students.length === 0 && (
-          <div className="empty-state">
-            <div className="empty-state-icon">
-              <MdPeople size={20} style={{ color: 'var(--color-accent)' }} />
-            </div>
-            <h3 className="text-[14px] font-semibold text-[var(--theme-text-primary)]">No students found</h3>
-            <p className="max-w-xs text-xs text-[var(--theme-text-secondary)]">
-              No records match the current filters. Try a different department, year or search term.
-            </p>
-          </div>
-        )}
-        <div className={`select-none overflow-x-auto ${!loading && students.length === 0 ? 'hidden' : ''}`}>
-          <table className="data-table min-w-[820px]">
+        <div className="select-none overflow-x-auto">
+          <table className="data-table min-w-[900px]">
             <thead>
               <tr>
-                {[
-                  { key: 'registerNo', label: 'Reg No' },
-                  { key: 'name', label: 'Name' },
-                  { key: 'department', label: 'Dept' },
-                  { key: 'year', label: 'Year' }
-                ].map(col => (
+                {SORTABLE_COLUMNS.map(col => (
                   <th
                     key={col.key}
                     className="cursor-pointer select-none transition-colors hover:text-[var(--theme-text-primary)]"
                     onClick={() => handleSort(col.key)}
+                    aria-sort={sortBy === col.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                   >
                     {col.label}{' '}
                     <span className="text-[10px] text-[var(--theme-text-faint)]">
-                      {sortBy === col.key ? (sortDir === 'asc' ? <ArrowUp size={12} className="inline" aria-label="sorted ascending" /> : <ArrowDown size={12} className="inline" aria-label="sorted descending" />) : <ArrowUpDown size={12} className="inline" aria-hidden="true" />}
+                      {sortBy === col.key
+                        ? (sortDir === 'asc' ? <ArrowUp size={12} className="inline" aria-hidden="true" /> : <ArrowDown size={12} className="inline" aria-hidden="true" />)
+                        : <ArrowUpDown size={12} className="inline" aria-hidden="true" />}
                     </span>
                   </th>
                 ))}
-                <th>Phone</th>
-                <th className="text-center">Actions</th>
+                <th>Hostel</th>
+                <th className="text-right">Reductions</th>
+                <th className="text-right">Reduced days</th>
+                <th className="text-center">Details</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 Array.from({ length: 6 }).map((_, i) => (
                   <tr key={i}>
-                    <td colSpan="6">
+                    <td colSpan={COLUMN_COUNT}>
                       <div className="skeleton my-1.5 h-9 w-full" />
                     </td>
                   </tr>
                 ))
               ) : students.length === 0 ? (
                 <tr>
-                  <td colSpan="6">
+                  <td colSpan={COLUMN_COUNT}>
                     <div className="empty-state">
                       <div className="empty-state-icon">
                         <MdPeople size={20} style={{ color: 'var(--color-accent)' }} />
                       </div>
                       <h3 className="text-[14px] font-semibold text-[var(--theme-text-primary)]">No students found</h3>
                       <p className="max-w-xs text-xs text-[var(--theme-text-secondary)]">
-                        No records match the current filters. Try a different department, year or search term.
+                        No students match these filters. Try a different department, year or search.
                       </p>
                     </div>
                   </td>
@@ -215,35 +230,31 @@ const AdminStudents = () => {
                       <span className="font-mono text-[11.5px] font-medium text-[var(--theme-text-secondary)]">{student.registerNo}</span>
                     </td>
                     <td>
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11.5px] font-semibold"
-                          style={{ background: 'var(--color-accent-soft)', color: 'var(--color-accent)' }}
-                        >
-                          {student.name.charAt(0)}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-[13px] font-semibold text-[var(--theme-text-primary)]">{student.name}</p>
-                          <p className="truncate text-[11px] text-[var(--theme-text-secondary)]">{student.emailId}</p>
-                        </div>
-                      </div>
+                      <p className="truncate text-[13px] font-semibold text-[var(--theme-text-primary)]">{student.name}</p>
                     </td>
                     <td>
-                      <span className="badge badge-neutral">{student.department}</span>
+                      <span className="badge badge-neutral">{student.department || '—'}</span>
                     </td>
                     <td className="whitespace-nowrap text-[12px] font-medium text-[var(--theme-text-secondary)]">
-                      {student.currentYear ? `${student.currentYear}${student.currentYear === 1 ? 'st' : student.currentYear === 2 ? 'nd' : student.currentYear === 3 ? 'rd' : 'th'} year` : '—'}
+                      {yearLabel(student.currentYear)}
                     </td>
-                    <td className="whitespace-nowrap">
-                      <span className="font-mono text-[11.5px] font-medium text-[var(--theme-text-secondary)]">{student.phoneNo}</span>
+                    <td className="whitespace-nowrap text-[12px] text-[var(--theme-text-secondary)]">
+                      {hostelLabel(student.gender) || '—'}
+                    </td>
+                    <td className="tnum text-right text-[13px] font-semibold text-[var(--theme-text-primary)]">
+                      {student.approvedReductions ?? 0}
+                    </td>
+                    <td className="tnum text-right text-[13px] font-semibold text-[var(--theme-text-primary)]">
+                      {student.reducedDays ?? 0}
                     </td>
                     <td>
-                      <div className="flex items-center justify-center gap-1.5">
+                      <div className="flex items-center justify-center">
                         <button
-                          onClick={() => { setSelectedStudent(student); setShowDetails(true); }}
+                          onClick={() => openDetails(student)}
                           className="flex h-7 w-7 items-center justify-center rounded-[6px] border transition-colors"
                           style={{ background: 'var(--color-accent-soft)', borderColor: 'var(--color-accent-border)', color: 'var(--color-accent)' }}
-                          title="View details"
+                          title="View requests"
+                          aria-label={`View requests of ${student.name}`}
                         >
                           <MdVisibility size={15} />
                         </button>
@@ -287,14 +298,13 @@ const AdminStudents = () => {
         </div>
       </div>
 
-
-      {/* Student Details Dialog */}
-      {showDetails && (
+      {/* Details: the student's requests */}
+      {selectedStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             className="absolute inset-0 backdrop-blur-[2px]"
             style={{ background: 'rgba(11, 23, 40, 0.55)' }}
-            onClick={() => setShowDetails(false)}
+            onClick={closeDetails}
           />
           <motion.div
             initial={{ opacity: 0, scale: 0.97, y: 10 }}
@@ -302,23 +312,29 @@ const AdminStudents = () => {
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             role="dialog"
             aria-modal="true"
-            className="relative flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[var(--radius-lg)]"
+            aria-labelledby="student-history-title"
+            className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-[var(--radius-lg)]"
             style={{
               background: 'var(--theme-card)',
               border: '1px solid var(--theme-border)',
               boxShadow: 'var(--shadow-modal)'
             }}
           >
-            {/* Modal Header */}
             <div className="flex items-start justify-between gap-3 border-b border-[var(--theme-border)] px-6 py-4">
-              <div>
-                <h3 className="text-[15px] font-semibold text-[var(--theme-text-primary)]">Student details</h3>
+              <div className="min-w-0">
+                <h3 id="student-history-title" className="text-[15px] font-semibold text-[var(--theme-text-primary)]">
+                  {selectedStudent.name}
+                </h3>
                 <p className="mt-0.5 text-xs text-[var(--theme-text-secondary)]">
-                  {selectedStudent?.name || 'Student record'}
+                  {[selectedStudent.registerNo, selectedStudent.department, yearLabel(selectedStudent.currentYear), hostelLabel(selectedStudent.gender)]
+                    .filter(Boolean).join(' · ')}
+                </p>
+                <p className="mt-1 text-xs font-medium text-[var(--theme-text-primary)]">
+                  {selectedStudent.approvedReductions ?? 0} approved {(selectedStudent.approvedReductions ?? 0) === 1 ? 'reduction' : 'reductions'}, {selectedStudent.reducedDays ?? 0} reduced days
                 </p>
               </div>
               <button
-                onClick={() => setShowDetails(false)}
+                onClick={closeDetails}
                 aria-label="Close"
                 className="rounded-[var(--radius-sm)] p-1.5 text-[var(--theme-text-faint)] transition-colors hover:bg-[var(--theme-bg-soft)] hover:text-[var(--theme-text-primary)]"
               >
@@ -326,78 +342,69 @@ const AdminStudents = () => {
               </button>
             </div>
 
-            {/* Modal Body */}
-            <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                {/* Personal Information */}
-                <div className="space-y-3">
-                  <h4 className="section-label" style={{ color: 'var(--color-accent)' }}>
-                    Personal information
-                  </h4>
-                  <div className="space-y-2.5">
-                    <div className="flex flex-col justify-between gap-1 border-b border-[var(--theme-border)] pb-2 sm:flex-row sm:items-baseline">
-                      <span className="min-w-[100px] text-[10.5px] font-medium uppercase tracking-wide text-[var(--theme-text-faint)]">Name</span>
-                      <span className="text-[13px] font-semibold text-[var(--theme-text-primary)]">{selectedStudent?.name || '—'}</span>
-                    </div>
-                    <div className="flex flex-col justify-between gap-1 border-b border-[var(--theme-border)] pb-2 sm:flex-row sm:items-baseline">
-                      <span className="min-w-[100px] text-[10.5px] font-medium uppercase tracking-wide text-[var(--theme-text-faint)]">Email</span>
-                      <span className="break-all text-[13px] font-medium text-[var(--theme-text-primary)]">{selectedStudent?.emailId || '—'}</span>
-                    </div>
-                    <div className="flex flex-col justify-between gap-1 border-b border-[var(--theme-border)] pb-2 sm:flex-row sm:items-baseline">
-                      <span className="min-w-[100px] text-[10.5px] font-medium uppercase tracking-wide text-[var(--theme-text-faint)]">Phone</span>
-                      <span className="font-mono text-[12.5px] font-medium text-[var(--theme-text-primary)]">{selectedStudent?.phoneNo || '—'}</span>
-                    </div>
-                    <div className="flex flex-col justify-between gap-1 border-b border-[var(--theme-border)] pb-2 sm:flex-row sm:items-baseline">
-                      <span className="min-w-[100px] text-[10.5px] font-medium uppercase tracking-wide text-[var(--theme-text-faint)]">Date of birth</span>
-                      <span className="text-[13px] font-medium text-[var(--theme-text-primary)]">{selectedStudent?.dob || '—'}</span>
-                    </div>
-                    <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-baseline">
-                      <span className="min-w-[100px] text-[10.5px] font-medium uppercase tracking-wide text-[var(--theme-text-faint)]">Gender</span>
-                      <span className="text-[13px] font-medium text-[var(--theme-text-primary)]">{selectedStudent?.gender || '—'}</span>
-                    </div>
-                  </div>
+            <div className="flex-1 overflow-y-auto px-6 py-5">
+              {historyLoading ? (
+                <div className="space-y-2" aria-busy="true">
+                  <div className="skeleton h-9 w-full" />
+                  <div className="skeleton h-9 w-full" />
                 </div>
-
-                {/* Academic Information */}
-                <div className="space-y-3">
-                  <h4 className="section-label" style={{ color: 'var(--color-accent)' }}>
-                    Academic information
-                  </h4>
-                  <div className="space-y-2.5">
-                    <div className="flex flex-col justify-between gap-1 border-b border-[var(--theme-border)] pb-2 sm:flex-row sm:items-baseline">
-                      <span className="min-w-[110px] text-[10.5px] font-medium uppercase tracking-wide text-[var(--theme-text-faint)]">Register no</span>
-                      <span className="font-mono text-[12.5px] font-medium text-[var(--theme-text-primary)]">{selectedStudent?.registerNo || '—'}</span>
-                    </div>
-                    <div className="flex flex-col justify-between gap-1 border-b border-[var(--theme-border)] pb-2 sm:flex-row sm:items-baseline">
-                      <span className="min-w-[110px] text-[10.5px] font-medium uppercase tracking-wide text-[var(--theme-text-faint)]">Roll no</span>
-                      <span className="font-mono text-[12.5px] font-medium text-[var(--theme-text-primary)]">{selectedStudent?.rollNo || '—'}</span>
-                    </div>
-                    <div className="flex flex-col justify-between gap-1 border-b border-[var(--theme-border)] pb-2 sm:flex-row sm:items-baseline">
-                      <span className="min-w-[110px] text-[10.5px] font-medium uppercase tracking-wide text-[var(--theme-text-faint)]">Department</span>
-                      <span className="text-[13px] font-medium text-[var(--theme-text-primary)]">{selectedStudent?.department || '—'}</span>
-                    </div>
-                    <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-baseline">
-                      <span className="min-w-[110px] text-[10.5px] font-medium uppercase tracking-wide text-[var(--theme-text-faint)]">Year</span>
-                      <span className="text-[13px] font-medium text-[var(--theme-text-primary)]">{selectedStudent?.currentYear || '—'}</span>
-                    </div>
-                  </div>
+              ) : historyError ? (
+                <p role="alert" className="text-[13px] text-[var(--color-danger)]">{historyError}</p>
+              ) : history.length === 0 ? (
+                <p className="text-[13px] text-[var(--theme-text-secondary)]">This student has no mess reduction requests.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="data-table min-w-[720px]">
+                    <thead>
+                      <tr>
+                        <th>Leave date</th>
+                        <th>To date</th>
+                        <th>Arrival date</th>
+                        <th>Status</th>
+                        <th className="text-right">Reduced days</th>
+                        <th>By month</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {history.map((r) => {
+                        const meta = statusMeta(r.currentStatus);
+                        const counted = r.currentStatus === 'Approved' && !r.deletedByStudent;
+                        return (
+                          <tr key={r.formId} style={counted ? undefined : { opacity: 0.75 }}>
+                            <td className="tnum whitespace-nowrap">{formatDate(r.leaveDate)}</td>
+                            <td className="tnum whitespace-nowrap">{r.toDate ? formatDate(r.toDate) : '—'}</td>
+                            <td className="tnum whitespace-nowrap">{formatDate(r.arrivalDate)}</td>
+                            <td className="whitespace-nowrap">
+                              <span className={`badge badge-${meta.tone}`}>{meta.label}</span>
+                              {r.deletedByStudent && (
+                                <span className="ml-1.5 badge badge-neutral">Deleted by student</span>
+                              )}
+                            </td>
+                            <td className="tnum text-right">{counted ? (r.totalHolidays ?? 0) : '—'}</td>
+                            <td className="whitespace-nowrap text-[12.5px]">{counted ? (r.monthWiseHolidays || '—') : '—'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  <p className="mt-3 text-[11.5px] text-[var(--theme-text-secondary)]">
+                    Reduced days are shown for approved requests only. The leaving day and the arrival day are always billed.
+                  </p>
                 </div>
-              </div>
+              )}
             </div>
 
-            {/* Modal Footer */}
             <div
               className="flex justify-end px-6 py-3.5"
               style={{ borderTop: '1px solid var(--theme-border)', background: 'var(--theme-card-muted)' }}
             >
-              <button onClick={() => setShowDetails(false)} className="btn btn-secondary">
+              <button onClick={closeDetails} className="btn btn-secondary">
                 Close
               </button>
             </div>
           </motion.div>
         </div>
       )}
-
     </div>
   );
 };

@@ -19,4 +19,6 @@ public class HostelVerifyResDTO {
     private String department;
     private String gender;
     private String message;
+    /** The student's mobile number from the central profile, as stored there. */
+    private String phoneNo;
 }

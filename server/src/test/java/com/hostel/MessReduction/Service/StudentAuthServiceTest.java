@@ -25,6 +25,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -105,6 +106,8 @@ public class StudentAuthServiceTest {
         student.setRollNo("21CS001");
         student.setDob(LocalDate.of(2004, 5, 18));
         student.setPhoneNo("9876543210");
+
+        lenient().when(studentDetailsRepo.save(any(StudentDetails.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
     @Test
@@ -131,7 +134,7 @@ public class StudentAuthServiceTest {
     }
 
     @Test
-    void testLogin_SuccessNewStudent_RequiresOnboarding() {
+    void testLogin_SuccessNewStudent_NoOnboarding() {
         when(hostelUserRepository.findByRollNumber(730421104001L)).thenReturn(Optional.of(hostelUser));
         when(passwordEncoder.matches("hostelPassword", "$2a$10$hashedPassword")).thenReturn(true);
         when(studentDetailsRepo.findByRegisterNo("730421104001")).thenReturn(Optional.empty());
@@ -151,7 +154,8 @@ public class StudentAuthServiceTest {
         assertNotNull(result);
         assertEquals("mock-jwt-token-new", result.getToken());
         assertEquals(2L, result.getStudentId());
-        assertTrue(result.getOnboardingRequired());
+        // Never asks for a mobile or roll number, even for a student new to Mess Reduction.
+        assertFalse(result.getOnboardingRequired());
 
         verify(studentDetailsRepo, times(1)).save(any(StudentDetails.class));
     }
@@ -274,5 +278,128 @@ public class StudentAuthServiceTest {
         assertThrows(InvalidCredentialsException.class,
                 () -> studentAuthService.loginBySsoIdentifier("730421104001"));
         verifyNoInteractions(jwtUtil);
+    }
+
+    // ── Mobile number and register number come from the central profile ──
+
+    private HostelDbReadService.HostelUserRecord centralRecord(String phone) {
+        return new HostelDbReadService.HostelUserRecord("21CS001", "Alice", 730421104001L, "alice@gces.edu.in",
+                "$2a$10$hashedPassword", "STUDENT", true, true, "CSE", 3, "FEMALE", phone);
+    }
+
+    private void directHostelDb(String phone) {
+        when(hostelDbReadService.isConfigured()).thenReturn(true);
+        when(hostelDbReadService.findByIdentifier("730421104001")).thenReturn(Optional.of(centralRecord(phone)));
+        centralAccountReachable();
+        when(jwtUtil.generateToken(anyString(), anyLong(), anyString(), anyString())).thenReturn("jwt");
+    }
+
+    @Test
+    void normalisesIndianMobileNumbers() {
+        assertEquals("9876543210", StudentAuthService.normaliseIndianMobile("9876543210"));
+        assertEquals("9876543210", StudentAuthService.normaliseIndianMobile("+91 98765 43210"));
+        assertEquals("9876543210", StudentAuthService.normaliseIndianMobile("919876543210"));
+        assertEquals("9876543210", StudentAuthService.normaliseIndianMobile("09876543210"));
+        assertEquals("9876543210", StudentAuthService.normaliseIndianMobile("98765-43210"));
+        assertNull(StudentAuthService.normaliseIndianMobile("12345"));
+        assertNull(StudentAuthService.normaliseIndianMobile("1234567890")); // not a mobile (starts with 1)
+        assertNull(StudentAuthService.normaliseIndianMobile("4498765432101"));
+        assertNull(StudentAuthService.normaliseIndianMobile(null));
+    }
+
+    @Test
+    void signInCopiesTheCentralMobileNumber_NoPrompt() {
+        student.setPhoneNo(null);
+        directHostelDb("+91 98765 43210");
+        when(studentDetailsRepo.findByRegisterNo("730421104001")).thenReturn(Optional.of(student));
+        when(studentDetailsRepo.existsByPhoneNoAndStudentIdNot("9876543210", 1L)).thenReturn(false);
+
+        AuthResponseDTO result = studentAuthService.loginBySsoIdentifier("730421104001");
+
+        assertFalse(result.getOnboardingRequired());
+        assertEquals("9876543210", student.getPhoneNo());
+        verify(studentDetailsRepo).save(student);
+    }
+
+    @Test
+    void signInUpdatesAChangedCentralMobileNumber() {
+        directHostelDb("9123456780");
+        when(studentDetailsRepo.findByRegisterNo("730421104001")).thenReturn(Optional.of(student));
+        when(studentDetailsRepo.existsByPhoneNoAndStudentIdNot("9123456780", 1L)).thenReturn(false);
+
+        studentAuthService.loginBySsoIdentifier("730421104001");
+
+        assertEquals("9123456780", student.getPhoneNo());
+    }
+
+    @Test
+    void mobileHeldByAnotherStudentIsNotCopied_SignInStillSucceeds() {
+        student.setPhoneNo(null);
+        directHostelDb("9876543210");
+        when(studentDetailsRepo.findByRegisterNo("730421104001")).thenReturn(Optional.of(student));
+        when(studentDetailsRepo.existsByPhoneNoAndStudentIdNot("9876543210", 1L)).thenReturn(true);
+
+        AuthResponseDTO result = studentAuthService.loginBySsoIdentifier("730421104001");
+
+        assertEquals("jwt", result.getToken());
+        assertFalse(result.getOnboardingRequired());
+        assertNull(student.getPhoneNo());
+    }
+
+    @Test
+    void invalidOrMissingCentralMobileDoesNotBlockSignIn() {
+        student.setPhoneNo(null);
+        directHostelDb("12345");
+        when(studentDetailsRepo.findByRegisterNo("730421104001")).thenReturn(Optional.of(student));
+
+        AuthResponseDTO result = studentAuthService.loginBySsoIdentifier("730421104001");
+
+        assertFalse(result.getOnboardingRequired());
+        assertNull(student.getPhoneNo());
+        verify(studentDetailsRepo, never()).existsByPhoneNoAndStudentIdNot(anyString(), anyLong());
+    }
+
+    @Test
+    void newStudentGetsTheCentralMobileAndRegisterNumber() {
+        directHostelDb("9876543210");
+        when(studentDetailsRepo.findByRegisterNo(anyString())).thenReturn(Optional.empty());
+        when(studentDetailsRepo.findByRollNo(anyString())).thenReturn(Optional.empty());
+        when(studentDetailsRepo.existsByPhoneNo("9876543210")).thenReturn(false);
+        when(studentDetailsRepo.save(any(StudentDetails.class))).thenAnswer(inv -> {
+            StudentDetails s = inv.getArgument(0);
+            s.setStudentId(5L);
+            return s;
+        });
+
+        AuthResponseDTO result = studentAuthService.loginBySsoIdentifier("730421104001");
+
+        assertFalse(result.getOnboardingRequired());
+        org.mockito.ArgumentCaptor<StudentDetails> saved = org.mockito.ArgumentCaptor.forClass(StudentDetails.class);
+        verify(studentDetailsRepo).save(saved.capture());
+        assertEquals("9876543210", saved.getValue().getPhoneNo());
+        assertEquals("730421104001", saved.getValue().getRegisterNo());
+        assertEquals("730421104001", saved.getValue().getRollNo());
+    }
+
+    @Test
+    void jpaPathAlsoCopiesTheCentralMobileNumber() throws Exception {
+        HostelStudent hs = new HostelStudent();
+        java.lang.reflect.Field phone = HostelStudent.class.getDeclaredField("phoneNumber");
+        phone.setAccessible(true);
+        phone.set(hs, "+919876543210");
+        when(hostelStudentRepository.findByUserId("21CS001")).thenReturn(Optional.of(hs));
+        when(hostelUserRepository.findByRollNumber(730421104001L)).thenReturn(Optional.of(hostelUser));
+        student.setPhoneNo(null);
+        when(studentDetailsRepo.findByRegisterNo("730421104001")).thenReturn(Optional.of(student));
+        when(studentDetailsRepo.existsByPhoneNoAndStudentIdNot("9876543210", 1L)).thenReturn(false);
+        centralAccountReachable();
+        when(jwtUtil.generateToken(anyString(), anyLong(), anyString(), anyString())).thenReturn("jwt");
+
+        AuthResponseDTO result = studentAuthService.loginBySsoIdentifier("730421104001");
+
+        assertFalse(result.getOnboardingRequired());
+        assertEquals("9876543210", student.getPhoneNo());
+        // A roll number Mess Reduction already holds is kept: the central tables have none.
+        assertEquals("21CS001", student.getRollNo());
     }
 }

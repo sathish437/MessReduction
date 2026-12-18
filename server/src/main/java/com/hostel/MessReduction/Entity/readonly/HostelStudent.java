@@ -30,4 +30,7 @@ public class HostelStudent {
 
     @Column(name = "student_type")
     private String studentType;
+
+    @Column(name = "phone_number", length = 15)
+    private String phoneNumber;
 }

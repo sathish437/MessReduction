@@ -200,6 +200,7 @@ public class StudentAuthService {
                 .department(rec.dept())
                 .currentYear(rec.year())
                 .gender(rec.gender())
+                .phoneNo(rec.phoneNumber())
                 .build();
     }
 
@@ -244,7 +245,6 @@ public class StudentAuthService {
                 .or(() -> studentDetailsRepo.findByRollNo(identifier));
 
         StudentDetails student;
-        boolean onboardingRequired;
 
         if (existingStudentOpt.isPresent()) {
             student = existingStudentOpt.get();
@@ -280,14 +280,13 @@ public class StudentAuthService {
                     student.setEmailId(verifyRes.getEmailId().trim());
                     updated = true;
                 }
+                updated |= syncRegisterAndRollNo(student, verifyRes, regNo);
+                updated |= syncPhone(student, verifyRes.getPhoneNo());
                 if (updated) {
                     student = studentDetailsRepo.save(student);
                 }
             }
-            onboardingRequired = student.getPhoneNo() == null
-                    || student.getPhoneNo().trim().isEmpty();
         } else {
-            onboardingRequired = true;
             student = new StudentDetails();
             student.setName((verifyRes != null && verifyRes.getName() != null && !verifyRes.getName().isBlank())
                     ? verifyRes.getName().trim()
@@ -309,6 +308,9 @@ public class StudentAuthService {
                 } catch (Exception ignored) {
                 }
             }
+            if (verifyRes != null) {
+                syncPhone(student, verifyRes.getPhoneNo());
+            }
             student = studentDetailsRepo.save(student);
         }
 
@@ -320,77 +322,109 @@ public class StudentAuthService {
         response.setName(student.getName());
         response.setRegisterNo(student.getRegisterNo());
         response.setRollNo(student.getRollNo());
-        response.setOnboardingRequired(onboardingRequired);
+        // Mess Reduction never asks students for their mobile or roll number: both come from
+        // the central (GCES Hostel) profile at every sign-in. Kept in the response, always
+        // false, for app versions that still read it.
+        response.setOnboardingRequired(false);
         return response;
     }
 
-    private AuthResponseDTO issueAuthResponseForHostelUser(HostelUser hostelUser) {
-        centralFingerprint(hostelUser.getId()); // reject blocked accounts before creating records
-        // Resolve registerNo and rollNo
-        String regNo = hostelUser.getRollNumber() != null ? String.valueOf(hostelUser.getRollNumber()) : hostelUser.getId();
-        String rollNo = regNo;
-
-        // Check if student exists in mr_student_details
-        Optional<StudentDetails> existingStudentOpt = studentDetailsRepo.findByRegisterNo(regNo)
-                .or(() -> studentDetailsRepo.findByRollNo(rollNo))
-                .or(() -> studentDetailsRepo.findByRollNo(regNo))
-                .or(() -> studentDetailsRepo.findByRegisterNo(rollNo));
-
-        StudentDetails student;
-        boolean onboardingRequired;
-
-        if (existingStudentOpt.isPresent()) {
-            student = existingStudentOpt.get();
-            if (student.getPhoneNo() != null && !student.getPhoneNo().trim().isEmpty()) {
-                onboardingRequired = false;
-            } else {
-                onboardingRequired = true;
-            }
-        } else {
-            // Upsert / populate initial record from HostelUser and HostelStudent
-            onboardingRequired = true;
-            student = new StudentDetails();
-            student.setName(hostelUser.getName() != null ? hostelUser.getName() : "Student");
+    /**
+     * Keeps the register number in step with the central profile, and the roll number when
+     * the central profile has its own (the hosteldb tables have only a register number, so a
+     * roll number Mess Reduction already holds is kept). A number already used by another
+     * student's row is left alone rather than failing sign-in.
+     */
+    private boolean syncRegisterAndRollNo(StudentDetails student, HostelVerifyResDTO verifyRes, String regNo) {
+        boolean updated = false;
+        if (verifyRes.getRegisterNo() != null && !verifyRes.getRegisterNo().isBlank()
+                && !regNo.equals(student.getRegisterNo())
+                && studentDetailsRepo.findByRegisterNo(regNo).isEmpty()) {
             student.setRegisterNo(regNo);
-            student.setRollNo(rollNo);
-            student.setEmailId((hostelUser.getEmail() != null && !hostelUser.getEmail().trim().isEmpty())
-                    ? hostelUser.getEmail().trim()
-                    : regNo + "@hostel.local");
-
-            // Look up corresponding student details from HostelStudent
-            Optional<HostelStudent> hostelStudentOpt = hostelStudentRepository.findByUserId(hostelUser.getId())
-                    .or(() -> hostelStudentRepository.findById(hostelUser.getId()));
-
-            if (hostelStudentOpt.isPresent()) {
-                HostelStudent hs = hostelStudentOpt.get();
-                student.setDepartment(hs.getDept() != null ? hs.getDept() : "GENERAL");
-                student.setCurrentYear(hs.getYear());
-                if (hs.getGender() != null) {
-                    try {
-                        student.setGender(Gender.valueOf(hs.getGender().toUpperCase()));
-                    } catch (Exception e) {
-                        logger.debug("Could not map gender '{}' directly to enum", hs.getGender());
-                    }
-                }
-            } else {
-                student.setDepartment("GENERAL");
-            }
-
-            student = studentDetailsRepo.save(student);
+            updated = true;
         }
+        String centralRoll = verifyRes.getRollNo() == null ? null : verifyRes.getRollNo().trim();
+        boolean ownRollNo = centralRoll != null && !centralRoll.isEmpty() && !centralRoll.equals(regNo);
+        if (ownRollNo && !centralRoll.equals(student.getRollNo())) {
+            Long id = student.getStudentId();
+            boolean taken = studentDetailsRepo.findByRollNo(centralRoll)
+                    .filter(other -> id == null || !id.equals(other.getStudentId()))
+                    .isPresent();
+            if (!taken) {
+                student.setRollNo(centralRoll);
+                updated = true;
+            }
+        }
+        return updated;
+    }
 
-        // Generate JWT token using student's register number as the subject
-        String token = issueToken(student, hostelUser.getId());
+    /**
+     * Copies the central mobile number into mr_student_details.phone_no (unique, 10 digits).
+     * A blank or invalid central number leaves Mess Reduction's value as it is; a number
+     * another student's row already holds is not copied (logged instead). Sign-in never
+     * fails or asks for a number because of it.
+     *
+     * @return true when the student's phone changed
+     */
+    boolean syncPhone(StudentDetails student, String centralPhone) {
+        if (centralPhone == null || centralPhone.isBlank()) {
+            return false;
+        }
+        String phone = normaliseIndianMobile(centralPhone);
+        if (phone == null) {
+            logger.info("Central mobile number of {} is not a 10-digit Indian mobile; not copied", student.getRegisterNo());
+            return false;
+        }
+        if (phone.equals(student.getPhoneNo())) {
+            return false;
+        }
+        boolean taken = student.getStudentId() == null
+                ? Boolean.TRUE.equals(studentDetailsRepo.existsByPhoneNo(phone))
+                : studentDetailsRepo.existsByPhoneNoAndStudentIdNot(phone, student.getStudentId());
+        if (taken) {
+            logger.warn("Central mobile number of {} is already held by another Mess Reduction student; not copied",
+                    student.getRegisterNo());
+            return false;
+        }
+        student.setPhoneNo(phone);
+        return true;
+    }
 
-        AuthResponseDTO response = new AuthResponseDTO();
-        response.setToken(token);
-        response.setStudentId(student.getStudentId());
-        response.setName(student.getName());
-        response.setRegisterNo(student.getRegisterNo());
-        response.setRollNo(student.getRollNo());
-        response.setOnboardingRequired(onboardingRequired);
+    /**
+     * The 10-digit Indian mobile number in [raw] (spaces, dashes and a +91, 91 or 0 prefix
+     * removed), or null when it is not one.
+     */
+    static String normaliseIndianMobile(String raw) {
+        if (raw == null) return null;
+        String digits = raw.replaceAll("\\D", "");
+        if (digits.length() == 12 && digits.startsWith("91")) {
+            digits = digits.substring(2);
+        } else if (digits.length() == 13 && digits.startsWith("091")) {
+            digits = digits.substring(3);
+        } else if (digits.length() == 11 && digits.startsWith("0")) {
+            digits = digits.substring(1);
+        }
+        return digits.matches("[6-9]\\d{9}") ? digits : null;
+    }
 
-        return response;
+    /** Sign-in through the hosteldb JPA entities: the same sync as the direct hosteldb read. */
+    private AuthResponseDTO issueAuthResponseForHostelUser(HostelUser hostelUser) {
+        String regNo = hostelUser.getRollNumber() != null ? String.valueOf(hostelUser.getRollNumber()) : hostelUser.getId();
+        Optional<HostelStudent> hostelStudentOpt = hostelStudentRepository.findByUserId(hostelUser.getId())
+                .or(() -> hostelStudentRepository.findById(hostelUser.getId()));
+        HostelStudent hs = hostelStudentOpt.orElse(null);
+        HostelVerifyResDTO central = HostelVerifyResDTO.builder()
+                .verified(true)
+                .name(hostelUser.getName())
+                .registerNo(regNo)
+                .rollNo(regNo)
+                .emailId(hostelUser.getEmail())
+                .department(hs != null ? hs.getDept() : null)
+                .currentYear(hs != null ? hs.getYear() : null)
+                .gender(hs != null ? hs.getGender() : null)
+                .phoneNo(hs != null ? hs.getPhoneNumber() : null)
+                .build();
+        return issueAuthResponseForVerifiedStudent(regNo, central, hostelUser.getId());
     }
 
     private Optional<HostelUser> findHostelUser(String identifier) {

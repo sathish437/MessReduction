@@ -28,7 +28,9 @@ public class HostelDbReadService {
             boolean isStudent,
             String dept,
             Integer year,
-            String gender
+            String gender,
+            /** students.phone_number as stored centrally (may be null or not a 10-digit number). */
+            String phoneNumber
     ) {}
 
     private final HikariDataSource dataSource;
@@ -84,7 +86,7 @@ public class HostelDbReadService {
         String sql = numericReg != null
                 ? """
                   SELECT u.id, u.name, u.register_number, u.email, u.password, u.role, u.is_enabled,
-                         (s.user_id IS NOT NULL) AS is_student, s.dept, s.year, s.gender
+                         (s.user_id IS NOT NULL) AS is_student, s.dept, s.year, s.gender, s.phone_number
                   FROM users u
                   LEFT JOIN students s ON s.user_id = u.id
                   WHERE u.register_number = ? OR LOWER(u.id) = LOWER(?)
@@ -92,7 +94,7 @@ public class HostelDbReadService {
                   """
                 : """
                   SELECT u.id, u.name, u.register_number, u.email, u.password, u.role, u.is_enabled,
-                         (s.user_id IS NOT NULL) AS is_student, s.dept, s.year, s.gender
+                         (s.user_id IS NOT NULL) AS is_student, s.dept, s.year, s.gender, s.phone_number
                   FROM users u
                   LEFT JOIN students s ON s.user_id = u.id
                   WHERE LOWER(u.id) = LOWER(?) OR LOWER(u.email) = LOWER(?)
@@ -123,7 +125,8 @@ public class HostelDbReadService {
                     isStudent,
                     rs.getString("dept"),
                     year,
-                    rs.getString("gender")
+                    rs.getString("gender"),
+                    rs.getString("phone_number")
             );
         }, params);
 

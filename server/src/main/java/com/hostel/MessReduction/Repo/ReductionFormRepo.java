@@ -34,6 +34,8 @@ public interface ReductionFormRepo extends JpaRepository<ReductionForm,Long>, Jp
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"studentDetails"})
     List<ReductionForm> findByStudentDetailsStudentId(Long studentId);
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"studentDetails"})
+    List<ReductionForm> findByStudentDetailsStudentIdIn(java.util.Collection<Long> studentIds);
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"studentDetails"})
     Optional<ReductionForm> findByFormIdAndStudentDetailsStudentId(Long formId, Long studentId);
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"studentDetails"})
     List<ReductionForm> findByCurrentStatusIn(List<FormStatus> statuses);

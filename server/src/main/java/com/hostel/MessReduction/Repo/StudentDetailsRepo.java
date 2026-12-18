@@ -23,6 +23,7 @@ public interface StudentDetailsRepo extends JpaRepository<StudentDetails,Long>, 
     Boolean existsByRollNo(String rollNo);
     Boolean existsByRegisterNo(String registerNo);
     Boolean existsByPhoneNo(String phoneNo);
+    boolean existsByPhoneNoAndStudentIdNot(String phoneNo, Long studentId);
     StudentDetails findByEmailId(String emailId);
     Optional<StudentDetails> findByEmailIdAndDob(String emailId, LocalDate dob);
     Optional<StudentDetails> findByRegisterNo(String registerNo);

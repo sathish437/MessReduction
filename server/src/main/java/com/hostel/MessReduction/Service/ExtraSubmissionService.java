@@ -49,16 +49,6 @@ public class ExtraSubmissionService {
         return saved;
     }
 
-    public List<ExtraSubmissionRequest> getAllPendingRequests() {
-        List<ExtraSubmissionRequest> list = extraSubmissionRequestRepo.findByStatus(RequestStatus.PENDING);
-        for (ExtraSubmissionRequest req : list) {
-            if (req.getStudentDetails() != null && req.getStudentDetails().resetSubmissionCountIfNewDay()) {
-                studentDetailsRepo.save(req.getStudentDetails());
-            }
-        }
-        return list;
-    }
-
     public List<ExtraSubmissionRequest> getRequestsByStudent(Long studentId) {
         List<ExtraSubmissionRequest> list = extraSubmissionRequestRepo.findByStudentDetailsStudentId(studentId);
         for (ExtraSubmissionRequest req : list) {

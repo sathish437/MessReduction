@@ -63,6 +63,8 @@ public class StudentVerificationService {
             if (map.get("gender") != null) dto.setGender(String.valueOf(map.get("gender")));
             if (map.get("emailId") != null) dto.setEmailId(String.valueOf(map.get("emailId")));
             if (map.get("currentYear") instanceof Number n) dto.setCurrentYear(n.intValue());
+            Object phone = map.get("phoneNo") != null ? map.get("phoneNo") : map.get("phoneNumber");
+            if (phone != null) dto.setPhoneNo(String.valueOf(phone));
             return dto;
         } catch (Exception e) {
             logger.warn("Could not fetch hostel student details for '{}': {}", identifier, e.getMessage());
@@ -127,6 +129,8 @@ public class StudentVerificationService {
                         if (map.get("department") != null) response.setDepartment(String.valueOf(map.get("department")));
                         if (map.get("gender") != null) response.setGender(String.valueOf(map.get("gender")));
                         if (map.get("message") != null) response.setMessage(String.valueOf(map.get("message")));
+                        Object phone = map.get("phoneNo") != null ? map.get("phoneNo") : map.get("phoneNumber");
+                        if (phone != null) response.setPhoneNo(String.valueOf(phone));
                     } catch (Exception parseEx) {
                         logger.error("Error parsing JSON response: {}", parseEx.getMessage());
                     }

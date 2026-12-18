@@ -44,16 +44,15 @@ class DepartmentControllerTest {
     }
 
     @Test
-    @DisplayName("Departments are managed in GCES Office: POST, PUT and PATCH return 410 and change nothing")
+    @DisplayName("Departments are managed in GCES Office: Mess Reduction has no POST, PUT or PATCH for them")
     void testDepartmentWritesRetired() throws Exception {
         mockMvc.perform(post("/api/departments").contentType(MediaType.APPLICATION_JSON).content("{\"departmentCode\":\"CSE\"}"))
-                .andExpect(status().isGone())
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("GCES Office")));
+                .andExpect(status().isMethodNotAllowed());
         mockMvc.perform(put("/api/departments/1").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isGone());
+                .andExpect(status().isMethodNotAllowed());
         mockMvc.perform(patch("/api/departments/1/status").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("isActive", false))))
-                .andExpect(status().isGone());
+                .andExpect(status().isNotFound());
         org.mockito.Mockito.verifyNoInteractions(departmentService);
     }
 

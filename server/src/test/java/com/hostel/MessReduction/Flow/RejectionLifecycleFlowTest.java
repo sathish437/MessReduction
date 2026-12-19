@@ -237,4 +237,58 @@ public class RejectionLifecycleFlowTest {
         assertEquals(FormStatus.PendingDeputyWarden, form.getResumeStage());
         verify(reductionFormRepo, atLeastOnce()).save(form);
     }
+
+    private ReductionForm form(long id, FormStatus status, int leaveIn, int arriveIn) {
+        ReductionForm f = new ReductionForm();
+        f.setFormId(id);
+        f.setActive(true);
+        f.setCurrentStatus(status);
+        f.setYear(2);
+        f.setAssignedDeputyWarden("deputyWarden2");
+        f.setStudentDetails(student);
+        f.setResubmissionCount(0);
+        f.setLeaveDate(LocalDate.now().plusDays(leaveIn));
+        f.setArrivalDate(LocalDate.now().plusDays(arriveIn));
+        return f;
+    }
+
+    @Test
+    @DisplayName("Resubmitting a rejected request is refused while another request is pending (one open request at a time)")
+    void resubmitRefusedWhileAnotherRequestIsOpen() {
+        ReductionForm rejected = form(701L, FormStatus.RejectedDeputyWarden, 2, 9);
+        ReductionForm pending = form(702L, FormStatus.PendingDeputyWarden, 3, 10);
+        when(reductionFormRepo.findByFormIdAndStudentDetailsStudentId(701L, 101L)).thenReturn(Optional.of(rejected));
+        when(reductionFormRepo.findByStudentDetailsStudentIdAndIsActiveTrue(101L)).thenReturn(java.util.List.of(rejected, pending));
+
+        ReductionFormReqDTO dto = new ReductionFormReqDTO();
+        dto.setYear(2);
+        dto.setRoomNo("202");
+        dto.setLeaveDate(LocalDate.now().plusDays(2));
+        dto.setLeaveTime(LocalTime.of(10, 0));
+        dto.setArrivalDate(LocalDate.now().plusDays(9));
+        dto.setArrivalTime(LocalTime.of(18, 0));
+        dto.setReason("Going home");
+
+        assertThrows(com.hostel.MessReduction.CustomException.StatusAlreadyPendingException.class,
+                () -> reductionFormService.resubmitForm(701L, 101L, dto));
+        assertEquals(FormStatus.RejectedDeputyWarden, rejected.getCurrentStatus());
+        verify(reductionFormRepo, never()).save(rejected);
+    }
+
+    @Test
+    @DisplayName("Office cannot give final approval to a request that overlaps the student's approved request")
+    void officeApproveRefusedWhenOverlappingAnApprovedRequest() {
+        ReductionForm approved = form(711L, FormStatus.Approved, 2, 9);
+        ReductionForm second = form(712L, FormStatus.PendingOffice, 4, 12);
+        second.setOfficeVisitConfirmed(true);
+        second.setDuesCleared(true);
+        second.setReceiptVerified(true);
+        lenient().when(reductionFormRepo.findById(712L)).thenReturn(Optional.of(second));
+        when(reductionFormRepo.findByStudentDetailsStudentId(101L)).thenReturn(java.util.List.of(approved, second));
+
+        RuntimeException e = assertThrows(RuntimeException.class,
+                () -> reductionFormService.updateOfficePendingStatus(712L, "Approve", "officeUser"));
+        assertTrue(e.getMessage().contains("overlaps the student's approved request #711"), e.getMessage());
+        assertEquals(FormStatus.PendingOffice, second.getCurrentStatus());
+    }
 }

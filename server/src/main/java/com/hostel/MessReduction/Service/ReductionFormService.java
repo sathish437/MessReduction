@@ -341,6 +341,12 @@ public class ReductionFormService {
         StudentDetails studentDetails = getStudentDetailsForUpdate(studentId);
         validateResubmitPayload(dto);
         requireNoOverlapWithApproved(studentId, dto, form.getFormId());
+        // Same rule as a new request: one open (pending or approved) request at a time.
+        boolean otherOpen = reductionFormRepo.findByStudentDetailsStudentIdAndIsActiveTrue(studentId).stream()
+                .anyMatch(f -> !f.getFormId().equals(form.getFormId()) && !isRejectedStatus(f.getCurrentStatus()));
+        if (otherOpen) {
+            throw new StatusAlreadyPendingException("You already have an active mess reduction request. New requests can be submitted after your arrival date and time.");
+        }
         if (form.getCurrentStatus() == FormStatus.RejectedDeputyWarden) {
             requireDeputyWarden(studentDetails.getGender(), dto.getYear());
         }
@@ -608,6 +614,7 @@ public class ReductionFormService {
         if (!form.isOfficeVerified()) {
             throw new BadRequestException("Record the in-person verification first: the student's visit, cleared mess bill dues and the payment receipt.");
         }
+        requireNoApprovedOverlap(form);
         FormStatus previousStatus = form.getCurrentStatus();
         form.setCurrentStatus(FormStatus.Approved);
         reductionFormRepo.save(form);
@@ -968,6 +975,20 @@ public class ReductionFormService {
             throw new BadRequestException("Record the in-person verification before approving request"
                     + (unverified.size() == 1 ? " #" : "s #")
                     + unverified.stream().map(String::valueOf).collect(Collectors.joining(", #")) + ".");
+        }
+        // Nor while any selected request overlaps an approved one of the same student, or
+        // another selected request of that student: a stay away is approved once.
+        List<ReductionForm> approving = forms.stream()
+                .filter(f -> f.isActive() && f.getCurrentStatus() == FormStatus.PendingOffice).toList();
+        for (ReductionForm f : approving) {
+            requireNoApprovedOverlap(f);
+            for (ReductionForm g : approving) {
+                if (g.getFormId() <= f.getFormId() || !sameStudent(f, g)) continue;
+                if (overlaps(f, g)) {
+                    throw new BadRequestException("Requests #" + f.getFormId() + " and #" + g.getFormId()
+                            + " of the same student overlap. Approve only one of them.");
+                }
+            }
         }
 
         List<Long> validFormIds = new ArrayList<>();
@@ -1605,6 +1626,34 @@ public class ReductionFormService {
                         + f.getLeaveDate() + " to " + f.getArrivalDate() + "). Choose dates outside it.");
             }
         }
+    }
+
+    /**
+     * Before the final approval: the student may not already have an approved request whose
+     * stay away overlaps this one (two requests could be pending together, for example after
+     * a resubmit that older versions allowed). Leaving and arrival days may touch.
+     */
+    private void requireNoApprovedOverlap(ReductionForm form) {
+        if (form.getStudentDetails() == null) return;
+        for (ReductionForm other : reductionFormRepo.findByStudentDetailsStudentId(form.getStudentDetails().getStudentId())) {
+            if (other.getFormId().equals(form.getFormId())) continue;
+            if (other.getCurrentStatus() != FormStatus.Approved || other.isDeletedByStudent()) continue;
+            if (overlaps(form, other)) {
+                throw new BadRequestException("Request #" + form.getFormId() + " overlaps the student's approved request #"
+                        + other.getFormId() + " (" + other.getLeaveDate() + " to " + other.getArrivalDate()
+                        + "). Reject it, or ask the student to send dates outside the approved request.");
+            }
+        }
+    }
+
+    private static boolean overlaps(ReductionForm a, ReductionForm b) {
+        if (a.getLeaveDate() == null || a.getArrivalDate() == null || b.getLeaveDate() == null || b.getArrivalDate() == null) return false;
+        return a.getLeaveDate().isBefore(b.getArrivalDate()) && a.getArrivalDate().isAfter(b.getLeaveDate());
+    }
+
+    private static boolean sameStudent(ReductionForm a, ReductionForm b) {
+        return a.getStudentDetails() != null && b.getStudentDetails() != null
+                && a.getStudentDetails().getStudentId().equals(b.getStudentDetails().getStudentId());
     }
 
     /**

@@ -41,6 +41,11 @@ public interface ReductionFormRepo extends JpaRepository<ReductionForm,Long>, Jp
     List<ReductionForm> findByCurrentStatusIn(List<FormStatus> statuses);
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"studentDetails"})
     List<ReductionForm> findByCurrentStatusInAndIsActiveTrue(List<FormStatus> statuses);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select f from ReductionForm f where f.currentStatus in :statuses and f.deletedByStudent = false and f.leaveDate < :today order by f.formId")
+    List<ReductionForm> overduePending(@Param("statuses") List<FormStatus> statuses,
+                                       @Param("today") java.time.LocalDate today);
     
     @Query("SELECT DISTINCT r FROM ReductionForm r LEFT JOIN FETCH r.history WHERE r.currentStatus IN :statuses AND r.isActive = true")
     List<ReductionForm> findPendingFormsWithHistory(@Param("statuses") List<FormStatus> statuses);

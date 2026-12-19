@@ -1665,8 +1665,7 @@ public class ReductionFormService {
     public int expireOverdueRequests() {
         java.time.LocalDate today = com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate();
         int n = 0;
-        for (ReductionForm form : reductionFormRepo.findByCurrentStatusInAndIsActiveTrue(PENDING_STATUSES)) {
-            if (form.getLeaveDate() == null || !form.getLeaveDate().isBefore(today)) continue;
+        for (ReductionForm form : reductionFormRepo.overduePending(PENDING_STATUSES, today)) {
             FormStatus previous = form.getCurrentStatus();
             form.setCurrentStatus(FormStatus.Expired);
             form.setActive(false);

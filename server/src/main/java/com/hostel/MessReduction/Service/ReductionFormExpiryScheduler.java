@@ -20,6 +20,7 @@ public class ReductionFormExpiryScheduler {
 
     /** A request not fully approved by the end of its leaving day expires (checked every minute). */
     @Scheduled(cron = "5 * * * * *", zone = "Asia/Kolkata")
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
     public void expireOverdueRequests() {
         reductionFormService.expireOverdueRequests();
     }

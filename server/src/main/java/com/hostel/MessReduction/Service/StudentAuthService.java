@@ -230,6 +230,14 @@ public class StudentAuthService {
 
     private AuthResponseDTO issueAuthResponseForVerifiedStudent(String identifier, HostelVerifyResDTO verifyRes, String userId) {
         centralFingerprint(userId); // reject blocked accounts before creating or updating records
+        if (verifyRes != null) {
+            centralIdentityService.studentNumber(userId).ifPresent(digits -> {
+                if (java.util.Objects.equals(verifyRes.getRegisterNo(), verifyRes.getRollNo())) {
+                    verifyRes.setRollNo(digits);
+                }
+                verifyRes.setRegisterNo(digits);
+            });
+        }
         String regNo = (verifyRes != null && verifyRes.getRegisterNo() != null && !verifyRes.getRegisterNo().isBlank())
                 ? verifyRes.getRegisterNo().trim()
                 : identifier;

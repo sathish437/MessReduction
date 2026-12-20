@@ -167,8 +167,17 @@ public class CentralIdentityService {
         if (registerNo == null || registerNo.isBlank()) return Optional.empty();
         return jdbc.query("""
                 SELECT s.year FROM users u JOIN students s ON s.user_id = u.id
-                WHERE TRIM(CAST(u.register_number AS text)) = ? AND s.year IS NOT NULL LIMIT 1""",
+                WHERE TRIM(COALESCE(to_jsonb(u)->>'student_number', u.register_number::text)) = ? AND s.year IS NOT NULL LIMIT 1""",
                 (rs, i) -> rs.getInt(1), registerNo.trim()).stream().findFirst();
+    }
+
+    /** Use the digit string on upgraded Hostel databases, and the legacy number during rollout. */
+    public Optional<String> studentNumber(String userId) {
+        return jdbc.query("""
+                SELECT COALESCE(to_jsonb(u)->>'student_number', u.register_number::text)
+                FROM users u JOIN students s ON s.user_id=u.id WHERE u.id=?
+                """, (rs, i) -> rs.getString(1), userId).stream()
+                .filter(java.util.Objects::nonNull).findFirst();
     }
 
     /** Active MessReduction responsibilities of a person. */

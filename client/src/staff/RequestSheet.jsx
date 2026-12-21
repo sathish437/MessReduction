@@ -1,3 +1,5 @@
+import { useState } from "react";
+import ApprovalEditor from "./ApprovalEditor";
 import { ArrowRight, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Sheet } from "../ui/Dialog";
 import { Button, KeyValue, StatusPill, Notice } from "../ui/kit";
@@ -29,6 +31,7 @@ function DatePoint({ label, date, time }) {
  * position: { index, total } within the filtered queue, for previous/next navigation.
  */
 export default function RequestSheet({ request, role, open, onClose, onApprove, onReject, busy, position, onStep, onUpdated }) {
+  const [editing, setEditing] = useState(false);
   const r = request;
   const days = r ? daysBetween(r.leaveDate, r.arrivalDate) : null;
   const actionable = r && isPending(r.currentStatus) && r.currentStatus === role.pendingStatus;
@@ -45,6 +48,7 @@ export default function RequestSheet({ request, role, open, onClose, onApprove, 
         r ? (
           <span className="tnum">
             {r.registerNo || "No register number"} · {r.department || "—"} · {yearLabel(r.yearNum)}
+                      {r.autoApprovedBy?.length > 0 && <span className="block text-xs font-semibold text-emerald-700 dark:text-emerald-400">Auto-approved by {r.autoApprovedBy.join(" and ")}</span>}
           </span>
         ) : null
       }
@@ -60,16 +64,17 @@ export default function RequestSheet({ request, role, open, onClose, onApprove, 
         ) : null
       }
       footer={
-        r && actionable ? (
+        r && actionable && !editing ? (
           <div className="flex flex-col gap-2">
             <p className={`text-[12.5px] text-[var(--theme-text-faint)] ${blocked ? "" : "hidden sm:block"}`}>
               {blocked ? "Record the in-person verification above before confirming." : role.approveHint}
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => setEditing(true)} disabled={busy || blocked}>Edit &amp; approve</Button>
               <Button variant="danger-outline" icon={X} onClick={onReject} disabled={busy} className="flex-1 sm:flex-none">
                 Reject
               </Button>
-              <Button variant="primary" icon={role.nextStage ? ArrowRight : Check} onClick={onApprove} loading={busy} disabled={blocked} className="flex-1">
+              <Button variant="primary" icon={role.nextStage ? ArrowRight : Check} onClick={() => onApprove()} loading={busy} disabled={blocked} className="flex-1">
                 {role.approveLabel}
               </Button>
             </div>
@@ -77,8 +82,12 @@ export default function RequestSheet({ request, role, open, onClose, onApprove, 
         ) : null
       }
     >
-      {r && (
+      {editing && actionable && !blocked && <ApprovalEditor request={r} busy={busy} office={needsVerification} onApprove={onApprove} cancel={() => setEditing(false)} />}
+      {r && !editing && (
         <>
+          {r.dateChanges?.length > 0 && <Section title="Date corrections">
+            {r.dateChanges.map((change, i) => <p className="mb-2 text-sm break-words whitespace-pre-line" key={i}>{change}</p>)}
+          </Section>}
           <div className="flex flex-wrap items-center gap-2 px-5 pt-4 sm:px-6">
             <StatusPill status={r.currentStatus} />
             {r.resubmissionCount > 0 && (

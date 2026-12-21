@@ -90,7 +90,7 @@ public class RoleBoundarySecurityTest {
         year3Form.setYear(3); // Year 3 form
         year3Form.setCurrentStatus(FormStatus.PendingWarden);
 
-        when(reductionFormRepo.findById(701L)).thenReturn(Optional.of(year3Form));
+        when(reductionFormRepo.findByIdForUpdate(701L)).thenReturn(Optional.of(year3Form));
 
         // Warden2 (assigned year 2) attempts to approve year 3 form
         assertThrows(UnauthorizedUserException.class, () ->
@@ -108,7 +108,7 @@ public class RoleBoundarySecurityTest {
         deputy6Form.setCurrentStatus(FormStatus.PendingDeputyWarden);
         deputy6Form.setAssignedDeputyWarden("deputyWarden6"); // Different assigned deputy
 
-        when(reductionFormRepo.findById(702L)).thenReturn(Optional.of(deputy6Form));
+        when(reductionFormRepo.findByIdForUpdate(702L)).thenReturn(Optional.of(deputy6Form));
 
         // deputyWarden2 attempts to approve deputyWarden6's form
         assertThrows(UnauthorizedUserException.class, () ->

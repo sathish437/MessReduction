@@ -190,7 +190,11 @@ function RequestDetails({ form, studentId, open, onClose }) {
             {loading ? <Skeleton className="h-40 w-full" /> : <StatusTimeline form={form} tracking={tracking} />}
           </div>
           <div>
-            <h3 className="section-label mb-3">Submitted details</h3>
+            {form.dateChanges?.length > 0 && <section className="mb-4">
+              <h3 className="section-label mb-3">Date corrections</h3>
+              {form.dateChanges.map((change, i) => <p key={i} className="mb-2 text-sm break-words whitespace-pre-line">{change}</p>)}
+            </section>}
+            <h3 className="section-label mb-3">Request details</h3>
             <KeyValue
               items={[
                 { label: "Reason", value: form.reason, span: true },

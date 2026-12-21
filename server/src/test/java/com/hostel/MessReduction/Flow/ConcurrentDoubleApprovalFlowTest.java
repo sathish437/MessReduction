@@ -91,7 +91,7 @@ public class ConcurrentDoubleApprovalFlowTest {
     void testConcurrentDoubleApprovalOnSameForm() throws Exception {
         // Mock atomic status transition on findById
         // Once the winning thread reads and mutates form, subsequent call reflects new status
-        when(reductionFormRepo.findById(501L)).thenAnswer(invocation -> {
+        when(reductionFormRepo.findByIdForUpdate(501L)).thenAnswer(invocation -> {
             synchronized (form) {
                 // Return current state of form
                 ReductionForm snapshot = new ReductionForm();

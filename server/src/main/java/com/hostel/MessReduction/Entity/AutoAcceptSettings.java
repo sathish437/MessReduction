@@ -19,6 +19,11 @@ import java.time.LocalDateTime;
     }
 )
 public class AutoAcceptSettings {
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @ManyToOne(cascade = {CascadeType.PERSIST, CascadeType.MERGE})
+    @JoinColumn(name = "period_id")
+    private AutoApprovalPeriod period;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

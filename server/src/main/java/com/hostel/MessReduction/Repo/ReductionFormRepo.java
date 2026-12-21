@@ -21,6 +21,9 @@ public interface ReductionFormRepo extends JpaRepository<ReductionForm,Long>, Jp
     @Query("SELECT f FROM ReductionForm f WHERE f.formId = :id")
     Optional<ReductionForm> findByIdForUpdate(@Param("id") Long id);
 
+    @Query("select f.formId from ReductionForm f where f.currentStatus in :statuses and f.isActive = true order by f.formId")
+    List<Long> pendingIds(@Param("statuses") List<FormStatus> statuses);
+
     boolean existsByStudentDetailsStudentIdAndCurrentStatusIn(Long id, List<FormStatus> statuses);
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"studentDetails"})
     List<ReductionForm> findByCurrentStatus(FormStatus status);

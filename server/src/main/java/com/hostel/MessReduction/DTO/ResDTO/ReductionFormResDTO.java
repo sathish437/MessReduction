@@ -61,6 +61,10 @@ public class ReductionFormResDTO {
     private LocalDate presentDate;
     @NotNull
     private Long totalHolidays;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    private java.util.List<String> autoApprovedBy;
+    private Integer deductionDays;
+    private java.util.List<String> dateChanges;
     private String monthWiseHolidays;
     @NotBlank
     private String reason;

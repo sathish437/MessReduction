@@ -56,7 +56,7 @@ public class SecurityConfig {
                         .requestMatchers("/swagger-ui.html").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/departments", "/api/departments/*").hasAnyRole("ADMIN", "Warden", "DeputyWarden", "Office")
                         .requestMatchers("/api/departments/**").hasRole("ADMIN")
-                        .requestMatchers("/api/hostelStaff/staff/auto-accept").hasAnyRole("Warden", "DeputyWarden")
+                        .requestMatchers("/api/hostelStaff/staff/auto-accept", "/api/hostelStaff/staff/auto-accept/**").hasAnyRole("Warden", "DeputyWarden")
                         .requestMatchers("/api/notifications/sse", "/api/notifications/sse/**").hasAnyRole("DeputyWarden", "Warden")
                         .requestMatchers("/api/hostelStaff/staff/warden", "/api/hostelStaff/staff/warden/**").hasRole("Warden")
                         .requestMatchers("/api/hostelStaff/staff/deputyWarden", "/api/hostelStaff/staff/deputyWarden/**").hasRole("DeputyWarden")

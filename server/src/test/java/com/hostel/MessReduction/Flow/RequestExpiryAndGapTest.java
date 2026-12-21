@@ -65,7 +65,7 @@ public class RequestExpiryAndGapTest {
     void expiresAfterLeavingDay() {
         ReductionForm late = pending(1, FormStatus.PendingWarden, -1);
         ReductionForm today = pending(2, FormStatus.PendingDeputyWarden, 0);
-        when(reductionFormRepo.findByCurrentStatusInAndIsActiveTrue(anyList())).thenReturn(List.of(late, today));
+        when(reductionFormRepo.overduePending(anyList(), eq(today.getLeaveDate()))).thenReturn(List.of(late));
 
         assertEquals(1, service.expireOverdueRequests());
 

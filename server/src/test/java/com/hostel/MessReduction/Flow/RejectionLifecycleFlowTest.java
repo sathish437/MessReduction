@@ -116,7 +116,7 @@ public class RejectionLifecycleFlowTest {
         form.setStudentDetails(student);
         form.setResubmissionCount(0);
 
-        when(reductionFormRepo.findById(601L)).thenReturn(Optional.of(form));
+        when(reductionFormRepo.findByIdForUpdate(601L)).thenReturn(Optional.of(form));
         when(reductionFormRepo.findByFormIdAndStudentDetailsStudentIdAndIsActiveTrue(601L, 101L))
                 .thenReturn(Optional.of(form));
 
@@ -161,7 +161,7 @@ public class RejectionLifecycleFlowTest {
         form.setStudentDetails(student);
         form.setResubmissionCount(1);
 
-        when(reductionFormRepo.findById(602L)).thenReturn(Optional.of(form));
+        when(reductionFormRepo.findByIdForUpdate(602L)).thenReturn(Optional.of(form));
         when(reductionFormRepo.findByFormIdAndStudentDetailsStudentIdAndIsActiveTrue(602L, 101L))
                 .thenReturn(Optional.of(form));
 
@@ -206,7 +206,7 @@ public class RejectionLifecycleFlowTest {
         form.setStudentDetails(student);
         form.setResubmissionCount(0);
 
-        when(reductionFormRepo.findById(603L)).thenReturn(Optional.of(form));
+        when(reductionFormRepo.findByIdForUpdate(603L)).thenReturn(Optional.of(form));
         when(reductionFormRepo.findByFormIdAndStudentDetailsStudentIdAndIsActiveTrue(603L, 101L))
                 .thenReturn(Optional.of(form));
 
@@ -283,7 +283,7 @@ public class RejectionLifecycleFlowTest {
         second.setOfficeVisitConfirmed(true);
         second.setDuesCleared(true);
         second.setReceiptVerified(true);
-        lenient().when(reductionFormRepo.findById(712L)).thenReturn(Optional.of(second));
+        lenient().when(reductionFormRepo.findByIdForUpdate(712L)).thenReturn(Optional.of(second));
         when(reductionFormRepo.findByStudentDetailsStudentId(101L)).thenReturn(java.util.List.of(approved, second));
 
         RuntimeException e = assertThrows(RuntimeException.class,

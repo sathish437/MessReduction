@@ -1,6 +1,7 @@
 package com.hostel.MessReduction.Controller;
 
 import com.hostel.MessReduction.DTO.ReqDTO.RejectFormReqDTO;
+import com.hostel.MessReduction.DTO.ReqDTO.ApprovalDateEdit;
 import com.hostel.MessReduction.DTO.ReqDTO.AutoAcceptSettingsDTO;
 import com.hostel.MessReduction.Entity.AutoAcceptSettings;
 import com.hostel.MessReduction.DTO.ResDTO.ReductionFormResDTO;
@@ -68,28 +69,31 @@ public class StaffUsersController {
 
     @PatchMapping("/staff/warden/{formId}")
     public ResponseEntity<String> updateWarden(@PathVariable Long formId,
-                                               @RequestParam String action,
+                                               @RequestParam String action, @RequestBody(required = false) ApprovalDateEdit edit,
                                                Authentication authentication) {
         String userName = authentication.getName();
-        reductionFormService.updateWardenPendingStatus(formId, action, userName);
+        if (edit == null) reductionFormService.updateWardenPendingStatus(formId, action, userName);
+        else reductionFormService.updateWardenPendingStatus(formId, action, userName, edit);
         return ResponseEntity.ok("Warden status updated successfully");
     }
 
     @PatchMapping("/staff/deputyWarden/{formId}")
     public ResponseEntity<String> updateDeputyWarden(@PathVariable Long formId,
-                                                     @RequestParam String action,
+                                                     @RequestParam String action, @RequestBody(required = false) ApprovalDateEdit edit,
                                                      Authentication authentication) {
         String userName = authentication.getName();
-        reductionFormService.updateDeputyWardenPendingStatus(formId, action, userName);
+        if (edit == null) reductionFormService.updateDeputyWardenPendingStatus(formId, action, userName);
+        else reductionFormService.updateDeputyWardenPendingStatus(formId, action, userName, edit);
         return ResponseEntity.ok("DeputyWarden status updated successfully");
     }
 
     @PatchMapping("/staff/office/{formId}")
     public ResponseEntity<String> updateOffice(@PathVariable Long formId,
-                                               @RequestParam String action,
+                                               @RequestParam String action, @RequestBody(required = false) ApprovalDateEdit edit,
                                                Authentication authentication) {
         String userName = authentication.getName();
-        reductionFormService.updateOfficePendingStatus(formId, action, userName);
+        if (edit == null) reductionFormService.updateOfficePendingStatus(formId, action, userName);
+        else reductionFormService.updateOfficePendingStatus(formId, action, userName, edit);
         return ResponseEntity.ok("Office status updated successfully");
     }
 
@@ -242,6 +246,16 @@ public class StaffUsersController {
     public ResponseEntity<AutoAcceptSettings> getAutoAcceptSettings(Authentication authentication) {
         String username = authentication.getName();
         return ResponseEntity.ok(reductionFormService.getAutoAcceptSettings(username));
+    }
+
+    @PostMapping("/staff/auto-accept/preview")
+    public ResponseEntity<?> preview(@Valid @RequestBody AutoAcceptSettingsDTO dto, Authentication auth) {
+        return ResponseEntity.ok(reductionFormService.previewAutoApproval(auth.getName(), dto));
+    }
+
+    @GetMapping("/staff/auto-accept/history")
+    public ResponseEntity<?> periods(Authentication auth) {
+        return ResponseEntity.ok(reductionFormService.approvalPeriods(auth.getName()));
     }
 
     @PostMapping("/staff/auto-accept")

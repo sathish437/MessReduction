@@ -2,13 +2,32 @@ import React, { useEffect, useState } from 'react';
 import { FiClock } from 'react-icons/fi';
 import apiClient from '../api/apiClient';
 import { getActiveDepartments } from '../api/departmentService';
+import { Dialog } from '../ui/Dialog';
+
+const endpoint = "/api/hostelStaff/staff/auto-accept";
+const todayIST = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
+
 import MultiSelect from '../MultiSelect';
 
 /**
  * Auto accept / auto forward settings card shared by the
  * Warden and Deputy Warden dashboards.
  */
-export default function AutoAcceptSettingsCard() {
+export default function AutoAcceptSettingsCard({ onSaved }) {
+    const [review, setReview] = useState(null);
+    const [confirming, setConfirming] = useState(false);
+    const [history, setHistory] = useState([]);
+    const [revision, setRevision] = useState(0);
+    useEffect(() => {
+        const controller = new AbortController();
+        const load = () => apiClient.get(endpoint + "/history", { signal: controller.signal })
+            .then(res => setHistory(res.data))
+            .catch(() => { if (!controller.signal.aborted) setHistory(null); });
+        load();
+        const timer = setInterval(load, 60000);
+        return () => { controller.abort(); clearInterval(timer); };
+    }, [revision]);
+
     const [enabled, setEnabled] = useState(false);
     const [fromDate, setFromDate] = useState("");
     const [toDate, setToDate] = useState("");
@@ -45,7 +64,7 @@ export default function AutoAcceptSettingsCard() {
 
                     setReason(res.data.reason || "");
                 }
-            } catch (err) {
+            } catch {
                 if (controller.signal.aborted) return;
                 setError("Failed to load auto-accept settings");
             } finally {
@@ -81,35 +100,46 @@ export default function AutoAcceptSettingsCard() {
         const deptStr = !selectedDepts || selectedDepts.length === 0 ? "ALL" : selectedDepts.join(",");
         const yearStr = !selectedYears || selectedYears.length === 0 ? "ALL" : selectedYears.join(",");
 
+        const settings = { enabled, fromDate, toDate, department: deptStr, year: yearStr, reason };
         try {
-            await apiClient.post("/api/hostelStaff/staff/auto-accept", {
-                enabled,
-                fromDate,
-                toDate,
-                department: deptStr,
-                year: yearStr,
-                reason
-            });
-            setMessage("Settings saved successfully.");
-            setTimeout(() => setMessage(null), 3000);
+            if (enabled) {
+                const { data } = await apiClient.post(endpoint + "/preview", settings);
+                if (data.length) {
+                    setConfirming(false);
+                    setReview({ settings, rows: data });
+                    return;
+                }
+            }
+            await save(settings, [], null);
         } catch (err) {
-            setError(err.response?.data?.message || "Failed to save settings");
+            setError(err.response?.data?.message || "Could not check pending requests. Try again.");
         } finally {
             setSaving(false);
         }
     };
 
+    async function save(settings, rows, pendingChoice) {
+        setSaving(true);
+        try {
+            await apiClient.post(endpoint, { ...settings, pendingIds: rows.map(row => row.id), pendingChoice });
+            setMessage(pendingChoice === "MANUAL" ? "Settings saved. Listed requests remain in your review queue."
+                : "Settings saved successfully.");
+            setRevision(n => n + 1);
+            onSaved?.();
+        } catch (err) {
+            setError(err.response?.data?.message || "Failed to save settings. Check the queue and try again.");
+        } finally {
+            setReview(null);
+            setSaving(false);
+        }
+    }
+
     const getStatusInfo = () => {
         if (!enabled) return { label: "Disabled", color: "bg-slate-500/10 text-slate-700 dark:text-slate-400 border-slate-500/20" };
 
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-
+        const today = new Date(todayIST());
         const from = fromDate ? new Date(fromDate) : null;
         const to = toDate ? new Date(toDate) : null;
-        if (from) from.setHours(0, 0, 0, 0);
-        if (to) to.setHours(0, 0, 0, 0);
-
         if (!from || !to) return { label: "Incomplete Date Range", color: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20" };
 
         if (today >= from && today <= to) {
@@ -201,7 +231,7 @@ export default function AutoAcceptSettingsCard() {
                             const newEnabled = !enabled;
                             setEnabled(newEnabled);
                             if (newEnabled) {
-                                const todayStr = new Date().toISOString().split('T')[0];
+                                const todayStr = todayIST();
                                 if (!fromDate || fromDate < todayStr) {
                                     setFromDate(todayStr);
                                     if (toDate && toDate < todayStr) setToDate(todayStr);
@@ -224,7 +254,7 @@ export default function AutoAcceptSettingsCard() {
                             id="auto-from"
                             type="date"
                             disabled={!enabled || saving}
-                            min={new Date().toISOString().split('T')[0]}
+                            min={todayIST()}
                             value={fromDate}
                             onChange={(e) => {
                                 const newFrom = e.target.value;
@@ -240,7 +270,7 @@ export default function AutoAcceptSettingsCard() {
                             id="auto-to"
                             type="date"
                             disabled={!enabled || saving}
-                            min={fromDate || new Date().toISOString().split('T')[0]}
+                            min={fromDate || todayIST()}
                             value={toDate}
                             onChange={(e) => setToDate(e.target.value)}
                             className="w-full text-[13px] disabled:cursor-not-allowed"
@@ -320,6 +350,42 @@ export default function AutoAcceptSettingsCard() {
                     </button>
                 </div>
             </form>
+            {review && <Dialog open title={"Pending requests (" + review.rows.length + ")"}
+                onClose={() => !saving && setReview(null)} dismissible={!saving}
+                description={confirming ? "Confirm approval for every listed request at your stage?"
+                    : "New matching requests will follow the schedule. Choose how to handle these existing requests."}>
+                {review.settings.fromDate > todayIST() &&
+                    <p className="mb-3 text-sm">Approval starts on {review.settings.fromDate} IST for requests still eligible.</p>}
+                <ul className="max-h-[40vh] overflow-y-auto divide-y divide-[var(--theme-border)]">
+                    {review.rows.map(row => <li key={row.id} className="py-3 text-sm">
+                        <strong>{row.name}</strong> · {row.registerNo}
+                        <p>{row.department} · Year {row.year} · {row.leaveDate} to {row.arrivalDate}</p>
+                    </li>)}
+                </ul>
+                <div className="flex flex-wrap justify-end gap-2 pt-4">
+                    <button className="btn" disabled={saving} onClick={() => confirming ? setConfirming(false) : setReview(null)}>
+                        {confirming ? "Back" : "Cancel"}
+                    </button>
+                    {!confirming && <button className="btn" disabled={saving}
+                        onClick={() => save(review.settings, review.rows, "MANUAL")}>Review manually</button>}
+                    <button className="btn btn-primary" disabled={saving}
+                        onClick={() => confirming ? save(review.settings, review.rows, "APPROVE") : setConfirming(true)}>
+                        {confirming ? "Confirm approval" : "Approve all (" + review.rows.length + ")"}
+                    </button>
+                </div>
+            </Dialog>}
+            <div className="mt-6 border-t border-[var(--theme-border)] pt-4">
+                <h3 className="font-semibold">Auto-approval history</h3>
+                <p className="text-sm">Each period includes matching requests already pending when you saved. Dates use IST.</p>
+                {!history && <p role="alert">Could not load history.</p>}
+                {history?.length === 0 && <p className="mt-3 text-sm">No saved periods yet.</p>}
+                {history?.map(h => <article key={h.id} className="mt-3 rounded-xl border border-[var(--theme-border)] p-3 text-sm">
+                    <strong>{h.fromDate} to {h.toDate}</strong> · {h.closedAt ? "Closed " + h.closedAt.slice(0,16).replace("T"," ")
+                        : h.toDate < todayIST() ? "Expired" : h.fromDate > todayIST() ? "Scheduled" : "Active"}
+                    <p>{h.department || "ALL"} · Year {h.year || "ALL"} · {h.updatedBy}</p>
+                    <p className="mt-1 font-medium">{h.matched} matched · {h.approved} auto-approved · {h.manual} reserved for manual review</p>
+                </article>)}
+            </div>
         </section>
     );
 }

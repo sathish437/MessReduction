@@ -118,14 +118,15 @@ export default function ReviewWorkspace({ role }) {
 
   const busyOpen = openId != null && q.processingIds.has(openId);
 
-  const approveOpen = async () => {
+  const approveOpen = async (edit) => {
     const r = openRequest;
     if (!r) return;
-    const res = await q.approve(r.id);
+    const res = await q.approve(r.id, edit);
     if (res.ok) {
       notify(role.nextStage ? `${r.name}'s request was forwarded to the ${role.nextStage}.` : `${r.name}'s mess reduction is confirmed.`, "success", role.nextStage ? "Approved" : "Confirmed");
       advanceAfter(r.id);
     } else if (res.message) notify(res.message, "error", "Not approved");
+    return res;
   };
 
   const submitReject = async (reason) => {
@@ -429,11 +430,11 @@ export default function ReviewWorkspace({ role }) {
             title="Auto-approval"
             description="Approve requests at your stage automatically for the dates, departments and years you choose."
           />
-          <AutoAcceptSettingsCard />
+          <AutoAcceptSettingsCard onSaved={q.refresh} />
         </div>
       )}
 
-      <RequestSheet
+      <RequestSheet key={openId}
         request={openRequest}
         role={role}
         open={openId != null}

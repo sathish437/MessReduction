@@ -156,8 +156,9 @@ public class AutoAcceptWorkflowTest {
             when(autoAcceptSettingsRepo.save(any(AutoAcceptSettings.class))).thenAnswer(inv -> inv.getArgument(0));
             com.hostel.MessReduction.DTO.ReqDTO.AutoAcceptSettingsDTO dto = new com.hostel.MessReduction.DTO.ReqDTO.AutoAcceptSettingsDTO();
             dto.setEnabled(true);
-            dto.setFromDate(LocalDate.of(2026, 12, 14));
-            dto.setToDate(LocalDate.of(2026, 12, 20));
+            when(staffUsersRepo.findByUserName("deputyWarden2")).thenReturn(Optional.of(deputyWarden));
+            dto.setFromDate(LocalDate.now().plusDays(1));
+            dto.setToDate(LocalDate.now().plusDays(7));
             dto.setReason("On leave");
 
             AutoAcceptSettings saved = reductionFormService.saveAutoAcceptSettings("deputyWarden2", "DEPUTY_WARDEN", dto);
@@ -167,7 +168,7 @@ public class AutoAcceptWorkflowTest {
             verify(auditLogRepo).save(audit.capture());
             assertEquals("AUTO_ACCEPT_SETTINGS_CHANGE", audit.getValue().getEventType());
             assertEquals("deputyWarden2 (A. Kumar, STF012)", audit.getValue().getPerformedBy());
-            assertTrue(audit.getValue().getMessage().contains("from [none] to [on, 2026-12-14 to 2026-12-20"));
+            assertTrue(audit.getValue().getMessage().contains("from [none] to [on, " + dto.getFromDate() + " to " + dto.getToDate() + ""));
         } finally {
             org.springframework.security.core.context.SecurityContextHolder.clearContext();
         }

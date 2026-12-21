@@ -34,6 +34,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import com.hostel.MessReduction.DTO.ReqDTO.ApprovalDateEdit;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -44,6 +45,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 import com.hostel.MessReduction.Entity.AutoAcceptSettings;
+import com.hostel.MessReduction.Entity.AutoApprovalPeriod;
+import com.hostel.MessReduction.Entity.AutoApprovalPeriod.Decision;
+import com.hostel.MessReduction.utils.DateTimeUtil;
 import com.hostel.MessReduction.Repo.AutoAcceptSettingsRepo;
 import com.hostel.MessReduction.DTO.ReqDTO.AutoAcceptSettingsDTO;
 import com.hostel.MessReduction.Entity.AuditLog;
@@ -505,7 +509,7 @@ public class ReductionFormService {
 
         return forms.stream()
                 .filter(this::canAccessApprovedForm)
-                .map(ReductionFormMapper::mapToReductionFormResDTO)
+                .map(this::staffForm)
                 .toList();
     }
 
@@ -515,7 +519,7 @@ public class ReductionFormService {
         List<ReductionForm> forms = reductionFormRepo.findByCurrentStatusAndAssignedDeputyWardenAndIsActiveTrue(FormStatus.PendingDeputyWarden, userName);
         return forms.stream()
                 .filter(this::canAccessApprovedForm)
-                .map(ReductionFormMapper::mapToReductionFormResDTO)
+                .map(this::staffForm)
                 .toList();
     }
 
@@ -551,16 +555,21 @@ public class ReductionFormService {
 
         return forms.stream()
                 .filter(this::canAccessApprovedForm)
-                .map(ReductionFormMapper::mapToReductionFormResDTO)
+                .map(this::staffForm)
                 .toList();
     }
 
     public void updateWardenPendingStatus(Long formId, String action, String userName) {
+        updateWardenPendingStatus(formId, action, userName, null);
+    }
+
+    public void updateWardenPendingStatus(Long formId, String action, String userName, ApprovalDateEdit edit) {
         Integer year = resolveWardenYear(userName);
-        validateApproveAction(action, "Use the dedicated reject endpoint with a rejectReason to reject a form");
+        validateApproveAction(edit == null ? action : requireEditAction(action), "Use the dedicated reject endpoint with a rejectReason to reject a form");
         ReductionForm form = getFormOrThrow(formId);
         validateCurrentStatus(form, FormStatus.PendingWarden, "Form is not in warden stage");
         validateWardenYear(form, year);
+        if (edit != null) correctDates(form, edit, userName, "Warden");
         FormStatus previousStatus = form.getCurrentStatus();
         form.setCurrentStatus(FormStatus.PendingOffice);
         reductionFormRepo.save(form);
@@ -582,11 +591,16 @@ public class ReductionFormService {
 
 
     public void updateDeputyWardenPendingStatus(Long formId, String action, String userName) {
+        updateDeputyWardenPendingStatus(formId, action, userName, null);
+    }
+
+    public void updateDeputyWardenPendingStatus(Long formId, String action, String userName, ApprovalDateEdit edit) {
         validateDeputyWardenUser(userName);
-        validateApproveAction(action, "Use the dedicated reject endpoint with a rejectReason to reject a form");
+        validateApproveAction(edit == null ? action : requireEditAction(action), "Use the dedicated reject endpoint with a rejectReason to reject a form");
         ReductionForm form = getFormOrThrow(formId);
         validateCurrentStatus(form, FormStatus.PendingDeputyWarden, "Form is not in deputy warden stage");
         validateAssignedDeputyWarden(form, userName);
+        if (edit != null) correctDates(form, edit, userName, "Deputy Warden");
         FormStatus previousStatus = form.getCurrentStatus();
         form.setCurrentStatus(FormStatus.PendingWarden);
         reductionFormRepo.save(form);
@@ -607,14 +621,19 @@ public class ReductionFormService {
     }
 
     public void updateOfficePendingStatus(Long formId, String action, String userName) {
+        updateOfficePendingStatus(formId, action, userName, null);
+    }
+
+    public void updateOfficePendingStatus(Long formId, String action, String userName, ApprovalDateEdit edit) {
         validateOfficeUser(userName);
-        validateApproveAction(action, "Use the dedicated reject endpoint with a rejectReason to reject a form");
+        validateApproveAction(edit == null ? action : requireEditAction(action), "Use the dedicated reject endpoint with a rejectReason to reject a form");
         ReductionForm form = getFormOrThrow(formId);
         validateCurrentStatus(form, FormStatus.PendingOffice, "Form is not in office stage");
         if (!form.isOfficeVerified()) {
             throw new BadRequestException("Record the in-person verification first: the student's visit, cleared mess bill dues and the payment receipt.");
         }
-        requireNoApprovedOverlap(form);
+        if (edit != null) correctDates(form, edit, userName, "Hostel Office");
+        else requireNoApprovedOverlap(form);
         FormStatus previousStatus = form.getCurrentStatus();
         form.setCurrentStatus(FormStatus.Approved);
         reductionFormRepo.save(form);
@@ -1379,14 +1398,16 @@ public class ReductionFormService {
     }
 
     private ReductionFormHistoryResDTO mapHistoryToDTO(ReductionFormHistory history) {
+        boolean auto = "AUTO_ACCEPT".equals(history.getEventType());
+        String stage = history.getFromStatus() == FormStatus.PendingDeputyWarden ? "Deputy Warden" : "Warden";
         return new ReductionFormHistoryResDTO(
                 history.getId(),
                 history.getReductionForm() != null ? history.getReductionForm().getFormId() : null,
                 history.getFromStatus(),
                 history.getToStatus(),
-                history.getEventType(),
-                history.getPerformedBy(),
-                history.getComment(),
+                auto ? "Approved by " + stage : history.getEventType(),
+                auto ? stage : history.getPerformedBy(),
+                auto ? null : history.getComment(),
                 history.getEventTimestamp()
         );
     }
@@ -1553,6 +1574,44 @@ public class ReductionFormService {
         }
     }
 
+    private String requireEditAction(String action) {
+        if (!"EditAndApprove".equals(action)) throw new BadRequestException("Choose Edit and approve to change the dates.");
+        return ACTION_APPROVE;
+    }
+
+    private void correctDates(ReductionForm form, ApprovalDateEdit edit, String username, String role) {
+        Integer stored = com.hostel.MessReduction.utils.ReducedDays.deductionOf(form);
+        int deduction = stored == null ? getHolidayDeductionDays() : Math.max(0, stored);
+        long days = edit.validate(form, com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate(), deduction);
+        String old = form.getLeaveDate() + " " + form.getLeaveTime() + " to " + form.getArrivalDate() + " " + form.getArrivalTime();
+        String updated = edit.leaveDate() + " " + edit.leaveTime() + " to " + edit.arrivalDate() + " " + edit.arrivalTime();
+        form.setLeaveDate(edit.leaveDate());
+        form.setLeaveTime(edit.leaveTime());
+        form.setArrivalDate(edit.arrivalDate());
+        form.setArrivalTime(edit.arrivalTime());
+        form.setToDate(edit.arrivalDate().minusDays(1));
+        form.setHolidayDeductionDays(deduction);
+        form.setTotalHolidays(days);
+        requireNoApprovedOverlap(form);
+
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        String name = auth != null && auth.getPrincipal() instanceof com.hostel.MessReduction.security.StaffUserDetails staff
+                && username.equals(staff.getUsername()) ? staff.displayName() : username;
+        String detail = name + "\nPrevious: " + old + "\nUpdated: " + updated + "\n"
+                + days + " reduction day" + (days == 1 ? "" : "s") + ". Reason: " + edit.reason().strip();
+        saveFormHistory(form, "Dates corrected by " + role, form.getCurrentStatus(), form.getCurrentStatus(), username, detail);
+        String notice = role + " " + name.substring(0, Math.min(name.length(), 60)) + " changed your leave from " + old
+                + " to " + updated + ". See Details for the reason.";
+        // Different approvers can correct the same request within the notification cooldown.
+        String kind = switch (form.getCurrentStatus()) {
+            case PendingDeputyWarden -> "DATES_CHANGED_DEPUTY";
+            case PendingWarden -> "DATES_CHANGED_WARDEN";
+            case PendingOffice -> "DATES_CHANGED_OFFICE";
+            default -> throw new InvalidStatusException("Only a pending request can be corrected.");
+        };
+        notificationService.createNotification(form.getStudentDetails().getRegisterNo(), notice, kind, form.getFormId());
+    }
+
     private void validateApproveAction(String action, String rejectMessage) {
         if (action == null || action.isBlank()) {
             throw new BadRequestException("Action is required");
@@ -1573,7 +1632,7 @@ public class ReductionFormService {
     }
 
     private ReductionForm getFormOrThrow(Long formId) {
-        return reductionFormRepo.findById(formId)
+        return reductionFormRepo.findByIdForUpdate(formId)
                 .filter(form -> form.isActive())
                 .orElseThrow(() -> new ReductionFormNotFoundException("Form not found"));
     }
@@ -1858,6 +1917,104 @@ public class ReductionFormService {
         positionWithRole(userName, Role.Office);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.hostel.MessReduction.Repo.AutoApprovalPeriodRepo periods;
+
+    public record PeriodSummary(Long id, LocalDate fromDate, LocalDate toDate, String department,
+                                String year, LocalDateTime startedAt, LocalDateTime closedAt,
+                                String updatedBy, int matched, long approved, long manual) {}
+
+    public List<PeriodSummary> approvalPeriods(String username) {
+        return periods.findByUsernameOrderByIdDesc(username).stream().map(p -> {
+            var decisions = p.getDecisions().values();
+            return new PeriodSummary(p.getId(), p.getFromDate(), p.getToDate(), p.getDepartment(),
+                    p.getYear(), p.getStartedAt(), p.getClosedAt(), p.getUpdatedBy(), decisions.size(),
+                    decisions.stream().filter(d -> d == Decision.APPROVED).count(),
+                    decisions.stream().filter(d -> d == Decision.MANUAL).count());
+        }).toList();
+    }
+
+    public record PendingStudent(Long id, String name, String registerNo, String department,
+                                 Integer year, LocalDate leaveDate, LocalDate arrivalDate) {}
+
+    public List<PendingStudent> previewAutoApproval(String username, AutoAcceptSettingsDTO dto) {
+        return matchingPending(username, dto, false).stream().map(f -> {
+            var s = f.getStudentDetails();
+            return new PendingStudent(f.getFormId(), s.getName(), s.getRegisterNo(), s.getDepartment(),
+                    f.getYear(), f.getLeaveDate(), f.getArrivalDate());
+        }).toList();
+    }
+
+    private List<ReductionForm> matchingPending(String username, AutoAcceptSettingsDTO dto, boolean lock) {
+        if (dto.getToDate().isBefore(dto.getFromDate()) || dto.getToDate().isBefore(DateTimeUtil.nowLocalDate()))
+            throw new BadRequestException("Choose a valid date range ending today or later.");
+        if (dto.getYear() != null && !dto.getYear().matches("ALL|[1-4](,[1-4])*"))
+            throw new BadRequestException("Choose a valid year.");
+        StaffUsers position = staffUsersRepo.findByUserName(username)
+                .orElseThrow(() -> new UnauthorizedUserException("Unknown position"));
+        boolean deputy = position.getRole() == Role.DeputyWarden;
+        if (!deputy && position.getRole() != Role.Warden)
+            throw new UnauthorizedUserException("Only wardens can configure automatic approval.");
+        var stage = deputy ? FormStatus.PendingDeputyWarden : FormStatus.PendingWarden;
+        AutoAcceptSettings filter = new AutoAcceptSettings();
+        filter.setDepartment(dto.getDepartment());
+        filter.setYear(dto.getYear());
+        java.util.function.Predicate<ReductionForm> eligible = f -> f.isActive() && !f.isDeletedByStudent()
+                && f.getCurrentStatus() == stage && f.getStudentDetails() != null
+                && f.getLeaveDate() != null && !isPastLeavingDay(f) && !f.getLeaveDate().isBefore(dto.getFromDate())
+                && (deputy ? username.equals(f.getAssignedDeputyWarden()) : wardenCovers(position, f.getYear()))
+                && isMatchingDepartmentAndYear(filter, f);
+        if (!lock) return reductionFormRepo.findByCurrentStatusAndIsActiveTrue(stage).stream()
+                .filter(eligible).toList();
+        return reductionFormRepo.pendingIds(List.of(stage)).stream()
+                .map(reductionFormRepo::findByIdForUpdate).flatMap(Optional::stream).filter(eligible).toList();
+    }
+
+    private void closePeriod(AutoAcceptSettings settings) {
+        if (settings.getPeriod() != null && settings.getPeriod().getClosedAt() == null)
+            settings.getPeriod().setClosedAt(DateTimeUtil.nowLocalDateTime());
+    }
+
+    private List<ReductionForm> startPeriod(AutoAcceptSettings settings, AutoAcceptSettingsDTO dto) {
+        closePeriod(settings);
+        if (!dto.isEnabled()) return List.of();
+        var pending = matchingPending(settings.getUsername(), dto, true);
+        var ids = pending.stream().map(ReductionForm::getFormId).sorted().toList();
+        if (!ids.equals(dto.getPendingIds() == null ? List.of() : dto.getPendingIds().stream().sorted().toList()))
+            throw new BadRequestException("Pending requests changed. Save again to review the updated list.");
+        boolean manual = "MANUAL".equals(dto.getPendingChoice());
+        if (!pending.isEmpty() && !manual && !"APPROVE".equals(dto.getPendingChoice()))
+            throw new BadRequestException("Choose Approve all or Review manually.");
+        var p = new AutoApprovalPeriod();
+        p.setUsername(settings.getUsername());
+        p.setUpdatedBy(settings.getUpdatedBy());
+        p.setFromDate(settings.getFromDate());
+        p.setToDate(settings.getToDate());
+        p.setDepartment(settings.getDepartment());
+        p.setYear(settings.getYear());
+        p.setStartedAt(DateTimeUtil.nowLocalDateTime());
+        ids.forEach(id -> p.getDecisions().put(id, manual ? Decision.MANUAL : Decision.QUEUED));
+        settings.setPeriod(p);
+        return manual || !isWithinDateRange(settings) ? List.of() : pending;
+    }
+
+    private boolean reservedForManual(AutoAcceptSettings s, ReductionForm f) {
+        return s.getPeriod() != null && s.getPeriod().getDecisions().get(f.getFormId()) == Decision.MANUAL;
+    }
+
+    private void recordApproval(AutoAcceptSettings s, ReductionForm f) {
+        if (s.getPeriod() != null) s.getPeriod().getDecisions().put(f.getFormId(), Decision.APPROVED);
+    }
+
+    private ReductionFormResDTO staffForm(ReductionForm form) {
+        var dto = ReductionFormMapper.mapToReductionFormResDTO(form);
+        if (form.getHistory() != null) dto.setAutoApprovedBy(form.getHistory().stream()
+                .filter(h -> "AUTO_ACCEPT".equals(h.getEventType()))
+                .map(h -> h.getFromStatus() == FormStatus.PendingDeputyWarden ? "Deputy Warden" : "Warden")
+                .distinct().toList());
+        return dto;
+    }
+
     public AutoAcceptSettings getAutoAcceptSettings(String username) {
         return autoAcceptSettingsRepo.findByUsername(username)
                 .orElseGet(() -> {
@@ -1889,7 +2046,18 @@ public class ReductionFormService {
         settings.setYear(dto.getYear());
         settings.setReason(dto.getReason());
         settings.setUpdatedBy(actor);
+        var pending = startPeriod(settings, dto);
         AutoAcceptSettings saved = autoAcceptSettingsRepo.save(settings);
+        for (var form : pending) {
+            if (form.getCurrentStatus() == FormStatus.PendingDeputyWarden) {
+                if (checkAndApplyAutoAcceptForDeputy(form)) {
+                    checkAndApplyAutoAcceptForWarden(form);
+                    sendWorkflowNotifications(form);
+                }
+            } else {
+                if (applyWarden(form, saved)) sendWorkflowNotifications(form);
+            }
+        }
 
         AuditLog auditLog = new AuditLog();
         auditLog.setEventType("AUTO_ACCEPT_SETTINGS_CHANGE");
@@ -1968,7 +2136,7 @@ public class ReductionFormService {
     }
 
     public void processAutoAcceptIfApplicable(ReductionForm form) {
-        if (form == null || !form.isActive()) {
+        if (form == null || !form.isActive() || form.isDeletedByStudent() || isPastLeavingDay(form)) {
             return;
         }
 
@@ -1993,7 +2161,7 @@ public class ReductionFormService {
         }
         
         AutoAcceptSettings settings = settingOpt.get();
-        if (!settings.isEnabled() || !isWithinDateRange(settings) || !isMatchingDepartmentAndYear(settings, form)) {
+        if (!settings.isEnabled() || !isWithinDateRange(settings) || !isMatchingDepartmentAndYear(settings, form) || reservedForManual(settings, form)) {
             return false;
         }
         
@@ -2015,6 +2183,7 @@ public class ReductionFormService {
         log.info("Deputy Warden auto approved request");
         log.info("[AUTO_ACCEPT] DeputyWarden auto-accept triggered: user={}, formId={}, previousStatus={}", deputyWarden, form.getFormId(), previousStatus);
         
+        recordApproval(settings, form);
         try {
             saveFormHistory(form, "AUTO_ACCEPT", previousStatus, FormStatus.PendingWarden, autoAcceptActor(settings), "Automatically approved because Auto Accept was enabled.");
             log.info("[AUTO_ACCEPT] FormHistory saved for formId={}", form.getFormId());
@@ -2051,14 +2220,18 @@ public class ReductionFormService {
                 .map(w -> autoAcceptSettingsRepo.findByUsername(w.getUserName()))
                 .flatMap(Optional::stream)
                 .filter(AutoAcceptSettings::isEnabled)
+                .filter(s -> isWithinDateRange(s) && isMatchingDepartmentAndYear(s, form))
                 .findFirst();
 
         if (wardenSettingOpt.isEmpty()) {
             return false;
         }
 
-        AutoAcceptSettings settings = wardenSettingOpt.get();
-        if (!settings.isEnabled() || !isWithinDateRange(settings) || !isMatchingDepartmentAndYear(settings, form)) {
+        return applyWarden(form, wardenSettingOpt.get());
+    }
+
+    private boolean applyWarden(ReductionForm form, AutoAcceptSettings settings) {
+        if (!settings.isEnabled() || !isWithinDateRange(settings) || !isMatchingDepartmentAndYear(settings, form) || reservedForManual(settings, form)) {
             return false;
         }
         
@@ -2080,6 +2253,7 @@ public class ReductionFormService {
         log.info("Warden auto approved request");
         log.info("[AUTO_ACCEPT] Warden auto-accept triggered: user={}, formId={}, previousStatus={}", settings.getUsername(), form.getFormId(), previousStatus);
         
+        recordApproval(settings, form);
         try {
             saveFormHistory(form, "AUTO_ACCEPT", previousStatus, FormStatus.PendingOffice, autoAcceptActor(settings), "Automatically approved because Auto Accept was enabled.");
             log.info("[AUTO_ACCEPT] FormHistory saved for formId={}", form.getFormId());
@@ -2119,16 +2293,14 @@ public class ReductionFormService {
     }
 
     public void autoApplyActiveSettings() {
-        List<ReductionForm> pendingForms = reductionFormRepo.findByCurrentStatusInAndIsActiveTrue(
-                List.of(FormStatus.PendingDeputyWarden, FormStatus.PendingWarden)
-        );
-        for (ReductionForm form : pendingForms) {
-            if (isPastLeavingDay(form)) continue; // expires instead; never auto-approved late
-            try {
+        var ids = reductionFormRepo.pendingIds(List.of(FormStatus.PendingDeputyWarden, FormStatus.PendingWarden));
+        for (Long id : ids) {
+            reductionFormRepo.findByIdForUpdate(id).ifPresent(form -> {
+                var before = form.getCurrentStatus();
                 processAutoAcceptIfApplicable(form);
-            } catch (Exception e) {
-                log.error("Error auto-applying settings for formId={}", form.getFormId(), e);
-            }
+                if (before != form.getCurrentStatus())
+                    sendWorkflowNotifications(form);
+            });
         }
     }
 
@@ -2139,6 +2311,7 @@ public class ReductionFormService {
         List<AutoAcceptSettings> updated = new java.util.ArrayList<>();
         for (AutoAcceptSettings setting : activeSettings) {
             if (setting.isEnabled() && setting.getToDate().isBefore(today)) {
+                closePeriod(setting);
                 setting.setEnabled(false);
                 updated.add(setting);
                 log.info("Auto-disabled expired auto-accept setting for user: {}", setting.getUsername());
@@ -2204,13 +2377,13 @@ public class ReductionFormService {
                 // If it moved TO PendingWarden, it means DeputyWarden approved it
                 if (h.getToStatus() == FormStatus.PendingWarden && h.getFromStatus() == FormStatus.PendingDeputyWarden) {
                     tracking.setDeputyApprovalTime(h.getEventTimestamp());
-                    tracking.setDeputyWardenName(h.getPerformedBy());
+                    tracking.setDeputyWardenName("AUTO_ACCEPT".equals(h.getEventType()) ? "Deputy Warden" : h.getPerformedBy());
                 }
 
                 // If it moved TO PendingOffice, it means Warden approved it
                 if (h.getToStatus() == FormStatus.PendingOffice && h.getFromStatus() == FormStatus.PendingWarden) {
                     tracking.setWardenApprovalTime(h.getEventTimestamp());
-                    tracking.setWardenName(h.getPerformedBy());
+                    tracking.setWardenName("AUTO_ACCEPT".equals(h.getEventType()) ? "Warden" : h.getPerformedBy());
                 }
 
                 // If it moved TO Approved, it means Office approved it

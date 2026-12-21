@@ -98,7 +98,7 @@ public class BulkApprovalAndScopeBoundaryFlowTest {
         form.setCurrentStatus(FormStatus.PendingDeputyWarden);
         form.setAssignedDeputyWarden("deputyWarden6"); // Belongs to deputy 6
 
-        when(reductionFormRepo.findById(501L)).thenReturn(Optional.of(form));
+        when(reductionFormRepo.findByIdForUpdate(501L)).thenReturn(Optional.of(form));
 
         // Deputy 2 tries to approve Deputy 6's form
         assertThrows(UnauthorizedUserException.class, () ->
@@ -115,7 +115,7 @@ public class BulkApprovalAndScopeBoundaryFlowTest {
         form.setCurrentStatus(FormStatus.PendingWarden); // Already advanced past Deputy
         form.setAssignedDeputyWarden("deputyWarden2");
 
-        when(reductionFormRepo.findById(501L)).thenReturn(Optional.of(form));
+        when(reductionFormRepo.findByIdForUpdate(501L)).thenReturn(Optional.of(form));
 
         assertThrows(InvalidStatusException.class, () ->
                 reductionFormService.updateDeputyWardenPendingStatus(501L, "Approve", "deputyWarden2")

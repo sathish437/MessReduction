@@ -123,11 +123,11 @@ export default function useReviewQueue(role, { serverGender = "ALL", serverYear 
   const approvedKey = role.key === "deputy" ? "pendingWarden" : role.key === "warden" ? "pendingOffice" : "approved";
 
   /** Returns { ok, message }. */
-  const approve = async (id) => {
+  const approve = async (id, edit) => {
     if (processingIds.has(id) || bulk.isBulkProcessing) return { ok: false };
     lock(id, true);
     try {
-      await apiClient.patch(`/api/hostelStaff/staff/${role.api}/${id}?action=Approve`);
+      await apiClient.patch(`/api/hostelStaff/staff/${role.api}/${id}?action=${edit ? "EditAndApprove" : "Approve"}`, edit);
       setRequests((prev) => prev.filter((r) => r.id !== id));
       bumpCounts(-1, approvedKey, 1);
       refresh();

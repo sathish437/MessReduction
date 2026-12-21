@@ -49,6 +49,13 @@ public class ReductionFormMapper {
         }
 
         reductionFormResDTO.setYear(reductionForm.getYear());
+        reductionFormResDTO.setDeductionDays(com.hostel.MessReduction.utils.ReducedDays.deductionOf(reductionForm));
+        if (reductionForm.getHistory() != null) {
+            reductionFormResDTO.setDateChanges(reductionForm.getHistory().stream()
+                    .filter(h -> h.getEventType() != null && h.getEventType().startsWith("Dates corrected by "))
+                    .sorted(java.util.Comparator.comparing(h -> h.getId()))
+                    .map(h -> h.getEventType() + " - " + h.getComment()).toList());
+        }
         reductionFormResDTO.setRoomNo(reductionForm.getRoomNo());
         reductionFormResDTO.setLeaveDate(reductionForm.getLeaveDate());
         reductionFormResDTO.setLeaveTime(reductionForm.getLeaveTime());

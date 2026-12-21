@@ -152,6 +152,7 @@ public class ReductionForm {
 
     @OneToMany(mappedBy = "reductionForm", cascade = CascadeType.ALL, orphanRemoval = false)
     @JsonIgnore
+    @org.hibernate.annotations.BatchSize(size = 100)
     private List<ReductionFormHistory> history = new ArrayList<>();
 
     private boolean isActive = true;

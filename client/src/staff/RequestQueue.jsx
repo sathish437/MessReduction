@@ -204,6 +204,7 @@ export default function RequestQueue({
                     <td>
                       <p className="text-[13.5px] font-semibold text-[var(--theme-text-primary)]">{r.name || "—"}</p>
                       <p className="tnum text-[12px] text-[var(--theme-text-faint)]">{r.registerNo}</p>
+                      {r.autoApprovedBy?.length > 0 && <span className="block text-xs font-semibold text-emerald-700 dark:text-emerald-400">Auto-approved by {r.autoApprovedBy.join(" and ")}</span>}
                     </td>
                     <td>
                       <p className="text-[13px] text-[var(--theme-text-primary)]">{r.department || "—"}</p>
@@ -263,6 +264,7 @@ export default function RequestQueue({
                         </span>
                         <span className="tnum block text-[12.5px] text-[var(--theme-text-secondary)]">
                           {r.registerNo} · {r.department} · {yearLabel(r.yearNum)}
+                      {r.autoApprovedBy?.length > 0 && <span className="block text-xs font-semibold text-emerald-700 dark:text-emerald-400">Auto-approved by {r.autoApprovedBy.join(" and ")}</span>}
                         </span>
                         <span className="tnum mt-1.5 block text-[13px] text-[var(--theme-text-primary)]">
                           {formatDate(r.leaveDate, { year: false })} – {formatDate(r.arrivalDate, { year: false })}

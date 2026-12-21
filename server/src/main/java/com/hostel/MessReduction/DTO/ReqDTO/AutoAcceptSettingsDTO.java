@@ -22,4 +22,6 @@ public class AutoAcceptSettingsDTO {
     private String year;
     
     private String reason;
+    private String pendingChoice;
+    private java.util.List<Long> pendingIds;
 }

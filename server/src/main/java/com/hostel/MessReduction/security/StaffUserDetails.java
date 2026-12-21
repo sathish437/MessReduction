@@ -30,6 +30,10 @@ public class StaffUserDetails implements UserDetails {
     }
 
     /** "position (Person Name, staffId)" for history and audit records. */
+    public String displayName() {
+        return actorName != null && !actorName.isBlank() ? actorName.trim() : staffUsers.getUserName();
+    }
+
     public String getAuditName() {
         if (actorId == null) return staffUsers.getUserName();
         String who = (actorName != null && !actorName.isBlank()) ? actorName + ", " + actorId : actorId;

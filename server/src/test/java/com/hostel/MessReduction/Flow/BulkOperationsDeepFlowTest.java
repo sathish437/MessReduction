@@ -256,7 +256,7 @@ public class BulkOperationsDeepFlowTest {
     void testSingleApproval_Office_NeedsVerification() {
         officeUser();
         ReductionForm f = createForm(7L, FormStatus.PendingOffice, 2, "deputyWarden2");
-        when(reductionFormRepo.findById(7L)).thenReturn(Optional.of(f));
+        when(reductionFormRepo.findByIdForUpdate(7L)).thenReturn(Optional.of(f));
 
         assertThrows(BadRequestException.class, () -> reductionFormService.updateOfficePendingStatus(7L, "Approve", "officeUser"));
         assertEquals(FormStatus.PendingOffice, f.getCurrentStatus());

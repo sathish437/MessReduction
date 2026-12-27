@@ -133,6 +133,7 @@ export default function useReviewQueue(role, { serverGender = "ALL", serverYear 
       refresh();
       return { ok: true };
     } catch (err) {
+      if (err.noReply) refresh(); // it may have been approved: show what the server has
       return { ok: false, message: errorMessage(err, "The request could not be approved.") };
     } finally {
       lock(id, false);
@@ -149,6 +150,7 @@ export default function useReviewQueue(role, { serverGender = "ALL", serverYear 
       refresh();
       return { ok: true };
     } catch (err) {
+      if (err.noReply) refresh();
       return { ok: false, message: errorMessage(err, "The request could not be rejected.") };
     } finally {
       lock(id, false);

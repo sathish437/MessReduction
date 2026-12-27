@@ -3,6 +3,7 @@ import { FiClock } from 'react-icons/fi';
 import apiClient from '../api/apiClient';
 import { getActiveDepartments } from '../api/departmentService';
 import { Dialog } from '../ui/Dialog';
+import { errorMessage } from '../lib/requests';
 
 const endpoint = "/api/hostelStaff/staff/auto-accept";
 const todayIST = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
@@ -112,7 +113,7 @@ export default function AutoAcceptSettingsCard({ onSaved }) {
             }
             await save(settings, [], null);
         } catch (err) {
-            setError(err.response?.data?.message || "Could not check pending requests. Try again.");
+            setError(errorMessage(err, "Could not check pending requests. Try again."));
         } finally {
             setSaving(false);
         }
@@ -127,7 +128,7 @@ export default function AutoAcceptSettingsCard({ onSaved }) {
             setRevision(n => n + 1);
             onSaved?.();
         } catch (err) {
-            setError(err.response?.data?.message || "Failed to save settings. Check the queue and try again.");
+            setError(errorMessage(err, "Failed to save settings. Check the queue and try again."));
         } finally {
             setReview(null);
             setSaving(false);

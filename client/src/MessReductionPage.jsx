@@ -426,6 +426,7 @@ export default function MessReductionPage() {
       setTab("home");
       await fetchStudent(studentId);
     } catch (err) {
+      if (err.noReply) fetchStudent(studentId); // it may have been saved: show what the server has
       setSubmitError(errorMessage(err, "The request could not be submitted. Check the details and try again."));
     } finally {
       setSubmitting(false);
@@ -440,7 +441,8 @@ export default function MessReductionPage() {
       notify("The request was deleted.", "success", "Deleted");
       await fetchStudent(studentId);
     } catch (err) {
-      notify(errorMessage(err, "The request could not be deleted."), "error", "Not deleted");
+      notify(errorMessage(err, "The request could not be deleted."), "error", err.noReply ? "Not confirmed" : "Not deleted");
+      if (err.noReply) fetchStudent(studentId);
     } finally {
       setDeleting(false);
     }

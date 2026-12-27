@@ -175,6 +175,7 @@ export function initialsOf(name) {
 
 /** Server error message for a failed request, with a readable fallback. */
 export function errorMessage(err, fallback = "Something went wrong. Please try again.") {
+  if (err?.noReply) return err.message;
   const data = err?.response?.data;
   if (typeof data === "string" && data.trim() && data.length < 300) return data;
   return data?.message || data?.error || fallback;

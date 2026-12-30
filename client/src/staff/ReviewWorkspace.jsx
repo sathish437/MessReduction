@@ -430,7 +430,7 @@ export default function ReviewWorkspace({ role }) {
             title="Auto-approval"
             description="Approve requests at your stage automatically for the dates, departments and years you choose."
           />
-          <AutoAcceptSettingsCard onSaved={q.refresh} />
+          <AutoAcceptSettingsCard role={role} scope={q.scope} onSaved={q.refresh} notify={notify} />
         </div>
       )}
 

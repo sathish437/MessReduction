@@ -42,6 +42,9 @@ class AuthControllerTest {
     @Mock
     private HostelSsoService hostelSsoService;
 
+    @org.mockito.Spy
+    private com.hostel.MessReduction.security.LoginLimit loginLimit = new com.hostel.MessReduction.security.LoginLimit();
+
     @InjectMocks
     private AuthController authController;
 

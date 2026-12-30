@@ -1,392 +1,466 @@
-import React, { useEffect, useState } from 'react';
-import { FiClock } from 'react-icons/fi';
-import apiClient from '../api/apiClient';
-import { getActiveDepartments } from '../api/departmentService';
-import { Dialog } from '../ui/Dialog';
-import { errorMessage } from '../lib/requests';
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CalendarClock, Check, History, Inbox, RotateCcw, Zap } from "lucide-react";
+import apiClient from "../api/apiClient";
+import { getActiveDepartments } from "../api/departmentService";
+import { Dialog } from "../ui/Dialog";
+import { Badge, Button, Card, EmptyState, Field, Notice, Skeleton } from "../ui/kit";
+import ConfirmModal from "./ConfirmModal";
+import { addDaysIso, daysBetween, errorMessage, formatDate, formatDateTime, genderLabel, parseActor, yearLabel } from "../lib/requests";
 
-const endpoint = "/api/hostelStaff/staff/auto-accept";
-const todayIST = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
+const ENDPOINT = "/api/hostelStaff/staff/auto-accept";
+const HISTORY_STEP = 5;
+const YEARS = ["1", "2", "3", "4"].map((y) => ({ value: y, label: yearLabel(y) }));
+// 16px on phones: iOS zooms the page when a smaller field is tapped.
+const FIELD = "w-full min-w-0 !text-[16px] sm:!text-[14px]";
 
-import MultiSelect from '../MultiSelect';
+const todayIST = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
+const toList = (csv) => (!csv || csv === "ALL" ? [] : csv.split(",").map((s) => s.trim()).filter(Boolean));
+const toCsv = (list) => (list.length ? list.join(",") : "ALL");
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function formatRange(from, to) {
+  if (from === to) return formatDate(from);
+  return `${formatDate(from, { year: from.slice(0, 4) !== to.slice(0, 4) })} – ${formatDate(to)}`;
+}
+
+function toForm(data) {
+  return {
+    // A period that is over no longer approves anything, so the switch shows off.
+    enabled: !!data.enabled && !!data.toDate && data.toDate >= todayIST(),
+    fromDate: data.fromDate || "",
+    toDate: data.toDate || "",
+    departments: toList(data.department),
+    years: toList(data.year),
+    reason: data.reason || "",
+  };
+}
+
+const sameForm = (a, b) =>
+  a.enabled === b.enabled && a.fromDate === b.fromDate && a.toDate === b.toDate && a.reason.trim() === b.reason.trim() &&
+  [...a.departments].sort().join() === [...b.departments].sort().join() && [...a.years].sort().join() === [...b.years].sort().join();
+
+/** "CSE and ECE · 1st year", or what "no filter" means for this reviewer. */
+function describeFilter(departments, years, scope) {
+  const parts = [departments.length ? departments.join(", ") : "All departments"];
+  if (years.length) parts.push(years.map(yearLabel).join(", "));
+  else if (!scope) parts.push("All years");
+  return parts.join(" · ");
+}
+
+function Switch({ checked, disabled, onChange, labelledBy }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-labelledby={labelledBy}
+      disabled={disabled}
+      onClick={onChange}
+      className="-m-2 shrink-0 rounded-full p-2 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <span
+        className="flex h-7 w-12 items-center rounded-full p-0.5 transition-colors"
+        style={{ background: checked ? "var(--theme-btn-primary)" : "var(--theme-border-strong)" }}
+      >
+        <span className={`h-6 w-6 rounded-full bg-white shadow-sm transition-transform duration-200 ${checked ? "translate-x-5" : ""}`} />
+      </span>
+    </button>
+  );
+}
+
+/** All choices visible as tappable chips; an empty selection means "all". */
+function ChipGroup({ label, allLabel, options, value, onChange, disabled }) {
+  const toggle = (v) => {
+    const next = value.includes(v) ? value.filter((x) => x !== v) : [...value, v];
+    onChange(next.length === options.length ? [] : next);
+  };
+  const chip = (key, text, on, onClick) => (
+    <button
+      key={key}
+      type="button"
+      aria-pressed={on}
+      disabled={disabled}
+      onClick={onClick}
+      className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:opacity-60 ${
+        on
+          ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+          : "border-[var(--theme-border-strong)] bg-[var(--theme-card)] text-[var(--theme-text-secondary)]"
+      }`}
+    >
+      {on && <Check size={14} aria-hidden="true" />}
+      {text}
+    </button>
+  );
+  return (
+    <fieldset className="min-w-0">
+      <legend className="field-label">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {chip("ALL", allLabel, value.length === 0, () => onChange([]))}
+        {options.map((o) => chip(o.value, o.label, value.includes(o.value), () => toggle(o.value)))}
+      </div>
+    </fieldset>
+  );
+}
+
+function periodState(p, today) {
+  const closedOn = p.closedAt?.slice(0, 10);
+  if (closedOn && closedOn < p.fromDate) return { label: "Cancelled", tone: "neutral", note: `Cancelled ${formatDateTime(p.closedAt)}` };
+  // Closing also happens when new settings are saved after a period is over; that one simply ended.
+  if (closedOn && closedOn <= p.toDate) return { label: "Stopped", tone: "neutral", note: `Stopped ${formatDateTime(p.closedAt)}` };
+  if (closedOn || p.toDate < today) return { label: "Ended", tone: "neutral" };
+  if (p.fromDate > today) return { label: "Scheduled", tone: "info", open: true };
+  return { label: "Active", tone: "success", open: true };
+}
+
+function PeriodRow({ period: p, today, scope }) {
+  const state = periodState(p, today);
+  const queued = p.matched - p.approved - p.manual;
+  const counts = [
+    p.approved > 0 && `${p.approved} approved automatically`,
+    p.manual > 0 && `${p.manual} left for you to review`,
+    queued > 0 && (state.open ? `${queued} waiting for the start date` : `${queued} not approved automatically`),
+  ].filter(Boolean);
+  return (
+    <li className="px-5 py-4">
+      <div className="flex items-start justify-between gap-3">
+        <p className="min-w-0 text-[14px] font-semibold text-[var(--theme-text-primary)]">{formatRange(p.fromDate, p.toDate)}</p>
+        <Badge tone={state.tone} className="shrink-0">{state.label}</Badge>
+      </div>
+      <p className="mt-1 break-words text-[13px] text-[var(--theme-text-secondary)]">
+        {describeFilter(toList(p.department), toList(p.year), scope)}
+      </p>
+      <p className={`mt-1.5 text-[13px] ${counts.length ? "font-medium text-[var(--theme-text-primary)]" : "text-[var(--theme-text-faint)]"}`}>
+        {counts.length ? counts.join(" · ") : state.open ? "No requests yet" : "No requests in this period"}
+      </p>
+      <p className="mt-1.5 break-words text-[12px] text-[var(--theme-text-faint)]">
+        {[p.updatedBy && `Set by ${parseActor(p.updatedBy).name}`, state.note].filter(Boolean).join(" · ")}
+      </p>
+    </li>
+  );
+}
+
+function PeriodHistory({ revision, today, scope }) {
+  const [periods, setPeriods] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [shown, setShown] = useState(HISTORY_STEP);
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = () => apiClient.get(`${ENDPOINT}/history`, { signal: controller.signal })
+      .then((res) => { setPeriods(res.data); setFailed(false); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    load();
+    const timer = setInterval(load, 60000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [revision]);
+
+  return (
+    <Card title="History" description="Your earlier and current auto-approval periods.">
+      {!periods && !failed && <div className="space-y-3 p-5"><Skeleton className="h-4 w-40" /><Skeleton className="h-4 w-56" /></div>}
+      {/* A failed refresh keeps the list that is already on screen. */}
+      {!periods && failed && <p role="alert" className="p-5 text-[13px] text-[var(--color-danger)]">Could not load the history. It is tried again every minute.</p>}
+      {periods?.length === 0 && <EmptyState compact icon={History} title="No periods yet">When you turn on auto-approval, each period is listed here.</EmptyState>}
+      {periods?.length > 0 && (
+        <ul className="divide-y divide-[var(--theme-border)]">
+          {periods.slice(0, shown).map((p) => <PeriodRow key={p.id} period={p} today={today} scope={scope} />)}
+        </ul>
+      )}
+      {periods?.length > shown && (
+        <div className="border-t border-[var(--theme-border)] p-3 text-center">
+          <Button variant="ghost" onClick={() => setShown((n) => n + HISTORY_STEP)}>
+            Show {Math.min(HISTORY_STEP, periods.length - shown)} more
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
 
 /**
- * Auto accept / auto forward settings card shared by the
- * Warden and Deputy Warden dashboards.
+ * Auto-approval settings for the warden and deputy warden workspaces.
+ * The status at the top always describes what is saved on the server, never unsaved edits.
+ * scope: the one hostel and year a deputy warden covers, or null.
  */
-export default function AutoAcceptSettingsCard({ onSaved }) {
-    const [review, setReview] = useState(null);
-    const [confirming, setConfirming] = useState(false);
-    const [history, setHistory] = useState([]);
-    const [revision, setRevision] = useState(0);
-    useEffect(() => {
-        const controller = new AbortController();
-        const load = () => apiClient.get(endpoint + "/history", { signal: controller.signal })
-            .then(res => setHistory(res.data))
-            .catch(() => { if (!controller.signal.aborted) setHistory(null); });
-        load();
-        const timer = setInterval(load, 60000);
-        return () => { controller.abort(); clearInterval(timer); };
-    }, [revision]);
+export default function AutoAcceptSettingsCard({ role, scope, onSaved, notify }) {
+  const [saved, setSaved] = useState(null); // { form, setBy }
+  const [form, setForm] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  const [departments, setDepartments] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [review, setReview] = useState(null); // { settings, rows, confirming }
+  const [turningOff, setTurningOff] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const today = todayIST();
 
-    const [enabled, setEnabled] = useState(false);
-    const [fromDate, setFromDate] = useState("");
-    const [toDate, setToDate] = useState("");
-    const [selectedDepts, setSelectedDepts] = useState([]);
-    const [selectedYears, setSelectedYears] = useState([]);
-    const [reason, setReason] = useState("");
-    const [loading, setLoading] = useState(true);
-    const [saving, setSaving] = useState(false);
-    const [message, setMessage] = useState(null);
-    const [error, setError] = useState(null);
-    const [activeDepts, setActiveDepts] = useState([]);
+  const show = useCallback((data) => {
+    const next = toForm(data);
+    setSaved({ form: next, setBy: parseActor(data.updatedBy)?.name || null });
+    setForm(next);
+  }, []);
 
-    useEffect(() => {
-        getActiveDepartments().then(depts => {
-            if (Array.isArray(depts)) setActiveDepts(depts);
-        });
-    }, []);
+  const load = useCallback((signal) => {
+    apiClient.get(ENDPOINT, { signal })
+      .then((res) => { show(res.data); setLoadError(false); })
+      .catch(() => { if (!signal?.aborted) setLoadError(true); });
+  }, [show]);
 
-    useEffect(() => {
-        const controller = new AbortController();
-        const fetchSettings = async () => {
-            try {
-                const res = await apiClient.get("/api/hostelStaff/staff/auto-accept", { signal: controller.signal });
-                if (res.data) {
-                    setEnabled(res.data.enabled);
-                    setFromDate(res.data.fromDate || "");
-                    setToDate(res.data.toDate || "");
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
 
-                    const d = res.data.department || "ALL";
-                    setSelectedDepts(!d || d === "ALL" ? [] : d.split(",").map(s => s.trim()));
+  useEffect(() => {
+    getActiveDepartments().then((list) => { if (Array.isArray(list)) setDepartments(list.map((d) => d.departmentCode)); });
+  }, []);
 
-                    const y = res.data.year || "ALL";
-                    setSelectedYears(!y || y === "ALL" ? [] : y.split(",").map(s => s.trim()));
+  // A department chosen earlier stays visible even if it is no longer in the active list.
+  const departmentOptions = useMemo(
+    () => [...new Set([...departments, ...(saved?.form.departments || [])])].map((d) => ({ value: d, label: d })),
+    [departments, saved]
+  );
 
-                    setReason(res.data.reason || "");
-                }
-            } catch {
-                if (controller.signal.aborted) return;
-                setError("Failed to load auto-accept settings");
-            } finally {
-                if (!controller.signal.aborted) {
-                    setLoading(false);
-                }
-            }
-        };
-        fetchSettings();
-        return () => {
-            controller.abort();
-        };
-    }, []);
-
-    const handleSave = async (e) => {
-        e.preventDefault();
-        setSaving(true);
-        setMessage(null);
-        setError(null);
-
-        if (!fromDate || !toDate) {
-            setError("Both from and to dates are required.");
-            setSaving(false);
-            return;
-        }
-
-        if (new Date(fromDate) > new Date(toDate)) {
-            setError("From date cannot be after to date.");
-            setSaving(false);
-            return;
-        }
-
-        const deptStr = !selectedDepts || selectedDepts.length === 0 ? "ALL" : selectedDepts.join(",");
-        const yearStr = !selectedYears || selectedYears.length === 0 ? "ALL" : selectedYears.join(",");
-
-        const settings = { enabled, fromDate, toDate, department: deptStr, year: yearStr, reason };
-        try {
-            if (enabled) {
-                const { data } = await apiClient.post(endpoint + "/preview", settings);
-                if (data.length) {
-                    setConfirming(false);
-                    setReview({ settings, rows: data });
-                    return;
-                }
-            }
-            await save(settings, [], null);
-        } catch (err) {
-            setError(errorMessage(err, "Could not check pending requests. Try again."));
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    async function save(settings, rows, pendingChoice) {
-        setSaving(true);
-        try {
-            await apiClient.post(endpoint, { ...settings, pendingIds: rows.map(row => row.id), pendingChoice });
-            setMessage(pendingChoice === "MANUAL" ? "Settings saved. Listed requests remain in your review queue."
-                : "Settings saved successfully.");
-            setRevision(n => n + 1);
-            onSaved?.();
-        } catch (err) {
-            setError(errorMessage(err, "Failed to save settings. Check the queue and try again."));
-        } finally {
-            setReview(null);
-            setSaving(false);
-        }
-    }
-
-    const getStatusInfo = () => {
-        if (!enabled) return { label: "Disabled", color: "bg-slate-500/10 text-slate-700 dark:text-slate-400 border-slate-500/20" };
-
-        const today = new Date(todayIST());
-        const from = fromDate ? new Date(fromDate) : null;
-        const to = toDate ? new Date(toDate) : null;
-        if (!from || !to) return { label: "Incomplete Date Range", color: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20" };
-
-        if (today >= from && today <= to) {
-            const diffTime = to.getTime() - today.getTime();
-            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-            const expiryText = diffDays === 0 ? "Expires today" : `Expires in ${diffDays} day${diffDays > 1 ? 's' : ''}`;
-            return { label: "Active Now", sub: expiryText, color: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20" };
-        } else if (today > to) {
-            return { label: "Expired", color: "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20" };
-        } else {
-            return { label: "Scheduled", color: "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20" };
-        }
-    };
-
-    const statusInfo = getStatusInfo();
-    const isSaveDisabled = !fromDate || !toDate || new Date(fromDate) > new Date(toDate);
-
-    const deptOptions = activeDepts.map(d => ({ value: d.departmentCode, label: d.departmentCode }));
-
-    const yearOptions = [
-        { value: "1", label: "1st Year (1)" },
-        { value: "2", label: "2nd Year (2)" },
-        { value: "3", label: "3rd Year (3)" },
-        { value: "4", label: "4th Year (4)" }
-    ];
-
-    if (loading) {
-        return (
-            <div className="panel flex items-center justify-center gap-3 p-6">
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--theme-border-strong)] border-t-[var(--theme-btn-primary)]" />
-                <span className="text-xs text-[var(--theme-text-secondary)]">Loading auto-accept settings…</span>
-            </div>
-        );
-    }
-
-    const badgeClass =
-        statusInfo.label === 'Active Now'
-            ? 'badge badge-success'
-            : statusInfo.label === 'Expired'
-                ? 'badge badge-danger'
-                : statusInfo.label === 'Scheduled'
-                    ? 'badge badge-info'
-                    : statusInfo.label === 'Disabled'
-                        ? 'badge badge-neutral'
-                        : 'badge badge-warning';
-
+  if (loadError) {
     return (
-        <section className="panel">
-            <div className="panel-header flex-wrap">
-                <div className="flex items-start gap-3">
-                    <span
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)]"
-                        style={{ background: 'var(--color-accent-soft)', color: 'var(--color-accent)' }}
-                    >
-                        <FiClock size={16} />
-                    </span>
-                    <div>
-                        <h3 className="panel-title">Auto accept / auto forward</h3>
-                        <p className="panel-subtitle max-w-xl">
-                            Automatically forward incoming requests while you are on leave or unavailable.
-                        </p>
-                    </div>
-                </div>
-                <div className="flex items-center gap-2">
-                    {statusInfo.sub && (
-                        <span className="text-[11px] text-[var(--color-success)]">{statusInfo.sub}</span>
-                    )}
-                    <span className={badgeClass}>{statusInfo.label}</span>
-                </div>
-            </div>
-
-            <form onSubmit={handleSave} className="space-y-5 p-5 sm:p-6">
-                <div
-                    className="flex items-center justify-between gap-4 rounded-[var(--radius-md)] px-4 py-3.5"
-                    style={{ background: 'var(--theme-card-muted)', border: '1px solid var(--theme-border)' }}
-                >
-                    <div>
-                        <p className="text-[13px] font-semibold text-[var(--theme-text-primary)]">Enable auto accept</p>
-                        <p className="mt-0.5 text-[11.5px] text-[var(--theme-text-secondary)]">
-                            New requests within the configured window are forwarded automatically.
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        role="switch"
-                        aria-checked={enabled}
-                        disabled={saving}
-                        onClick={() => {
-                            const newEnabled = !enabled;
-                            setEnabled(newEnabled);
-                            if (newEnabled) {
-                                const todayStr = todayIST();
-                                if (!fromDate || fromDate < todayStr) {
-                                    setFromDate(todayStr);
-                                    if (toDate && toDate < todayStr) setToDate(todayStr);
-                                }
-                            }
-                        }}
-                        className={`relative inline-flex h-[22px] w-10 shrink-0 items-center rounded-full transition-colors ${saving ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
-                        style={{ background: enabled ? 'var(--theme-btn-primary)' : 'var(--theme-border-strong)' }}
-                    >
-                        <span
-                            className={`pointer-events-none inline-block h-[18px] w-[18px] transform rounded-full bg-white shadow-sm transition-transform duration-200 ${enabled ? 'translate-x-[19px]' : 'translate-x-[2px]'}`}
-                        />
-                    </button>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                        <label htmlFor="auto-from" className="field-label">From date</label>
-                        <input
-                            id="auto-from"
-                            type="date"
-                            disabled={!enabled || saving}
-                            min={todayIST()}
-                            value={fromDate}
-                            onChange={(e) => {
-                                const newFrom = e.target.value;
-                                setFromDate(newFrom);
-                                if (toDate && toDate < newFrom) setToDate(newFrom);
-                            }}
-                            className="w-full text-[13px] disabled:cursor-not-allowed"
-                        />
-                    </div>
-                    <div>
-                        <label htmlFor="auto-to" className="field-label">To date</label>
-                        <input
-                            id="auto-to"
-                            type="date"
-                            disabled={!enabled || saving}
-                            min={fromDate || todayIST()}
-                            value={toDate}
-                            onChange={(e) => setToDate(e.target.value)}
-                            className="w-full text-[13px] disabled:cursor-not-allowed"
-                        />
-                    </div>
-                </div>
-
-                <div className="relative z-20 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <MultiSelect
-                        label="Department"
-                        options={deptOptions}
-                        value={selectedDepts}
-                        onChange={setSelectedDepts}
-                        placeholder="All departments"
-                        allOptionLabel="All Departments"
-                        disabled={!enabled || saving}
-                    />
-                    <MultiSelect
-                        label="Year"
-                        options={yearOptions}
-                        value={selectedYears}
-                        onChange={setSelectedYears}
-                        placeholder="All years"
-                        allOptionLabel="All Years"
-                        disabled={!enabled || saving}
-                    />
-                </div>
-
-                <div>
-                    <label htmlFor="auto-reason" className="field-label">Reason / description</label>
-                    <input
-                        id="auto-reason"
-                        type="text"
-                        value={reason}
-                        onChange={(e) => setReason(e.target.value)}
-                        placeholder="e.g. Official duty, out of station, medical leave"
-                        className="w-full text-[13px]"
-                    />
-                </div>
-
-                {error && (
-                    <div
-                        className="rounded-[var(--radius-md)] px-3.5 py-2.5 text-xs font-medium"
-                        style={{
-                            background: 'var(--color-danger-soft)',
-                            border: '1px solid var(--color-danger-border)',
-                            color: 'var(--color-danger)'
-                        }}
-                    >
-                        {error}
-                    </div>
-                )}
-
-                {message && (
-                    <div
-                        className="rounded-[var(--radius-md)] px-3.5 py-2.5 text-xs font-medium"
-                        style={{
-                            background: 'var(--color-success-soft)',
-                            border: '1px solid var(--color-success-border)',
-                            color: 'var(--color-success)'
-                        }}
-                    >
-                        {message}
-                    </div>
-                )}
-
-                <div className="flex justify-end border-t border-[var(--theme-border)] pt-4">
-                    <button type="submit" disabled={saving || isSaveDisabled} className="btn btn-primary">
-                        {saving ? (
-                            <>
-                                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                                Saving…
-                            </>
-                        ) : (
-                            'Save settings'
-                        )}
-                    </button>
-                </div>
-            </form>
-            {review && <Dialog open title={"Pending requests (" + review.rows.length + ")"}
-                onClose={() => !saving && setReview(null)} dismissible={!saving}
-                description={confirming ? "Confirm approval for every listed request at your stage?"
-                    : "New matching requests will follow the schedule. Choose how to handle these existing requests."}>
-                {review.settings.fromDate > todayIST() &&
-                    <p className="mb-3 text-sm">Approval starts on {review.settings.fromDate} IST for requests still eligible.</p>}
-                <ul className="max-h-[40vh] overflow-y-auto divide-y divide-[var(--theme-border)]">
-                    {review.rows.map(row => <li key={row.id} className="py-3 text-sm">
-                        <strong>{row.name}</strong> · {row.registerNo}
-                        <p>{row.department} · Year {row.year} · {row.leaveDate} to {row.arrivalDate}</p>
-                    </li>)}
-                </ul>
-                <div className="flex flex-wrap justify-end gap-2 pt-4">
-                    <button className="btn" disabled={saving} onClick={() => confirming ? setConfirming(false) : setReview(null)}>
-                        {confirming ? "Back" : "Cancel"}
-                    </button>
-                    {!confirming && <button className="btn" disabled={saving}
-                        onClick={() => save(review.settings, review.rows, "MANUAL")}>Review manually</button>}
-                    <button className="btn btn-primary" disabled={saving}
-                        onClick={() => confirming ? save(review.settings, review.rows, "APPROVE") : setConfirming(true)}>
-                        {confirming ? "Confirm approval" : "Approve all (" + review.rows.length + ")"}
-                    </button>
-                </div>
-            </Dialog>}
-            <div className="mt-6 border-t border-[var(--theme-border)] pt-4">
-                <h3 className="font-semibold">Auto-approval history</h3>
-                <p className="text-sm">Each period includes matching requests already pending when you saved. Dates use IST.</p>
-                {!history && <p role="alert">Could not load history.</p>}
-                {history?.length === 0 && <p className="mt-3 text-sm">No saved periods yet.</p>}
-                {history?.map(h => <article key={h.id} className="mt-3 rounded-xl border border-[var(--theme-border)] p-3 text-sm">
-                    <strong>{h.fromDate} to {h.toDate}</strong> · {h.closedAt ? "Closed " + h.closedAt.slice(0,16).replace("T"," ")
-                        : h.toDate < todayIST() ? "Expired" : h.fromDate > todayIST() ? "Scheduled" : "Active"}
-                    <p>{h.department || "ALL"} · Year {h.year || "ALL"} · {h.updatedBy}</p>
-                    <p className="mt-1 font-medium">{h.matched} matched · {h.approved} auto-approved · {h.manual} reserved for manual review</p>
-                </article>)}
-            </div>
-        </section>
+      <Notice tone="danger" icon={AlertTriangle} title="Could not load your auto-approval settings"
+        action={<Button size="sm" icon={RotateCcw} onClick={() => { setLoadError(false); load(); }}>Try again</Button>}>
+        Check your connection. Nothing was changed.
+      </Notice>
     );
+  }
+  if (!form) {
+    return <div className="panel space-y-3 p-5" role="status" aria-label="Loading"><Skeleton className="h-5 w-48" /><Skeleton className="h-4 w-64" /></div>;
+  }
+
+  const live = saved.form;
+  const status = !live.enabled ? "off" : live.fromDate > today ? "scheduled" : "active";
+  const dirty = !sameForm(form, live);
+  const edit = (patch) => { setForm((f) => ({ ...f, ...patch })); setError(null); };
+
+  const daysLeft = daysBetween(today, live.toDate);
+  const statusText = {
+    off: form.enabled ? "Not on yet. Choose the dates, then save." : "Every request waits for you to approve it.",
+    scheduled: `For ${formatRange(live.fromDate, live.toDate)}`,
+    active: daysLeft === 0 ? "Ends today" : `Until ${formatDate(live.toDate)} · ${plural(daysLeft, "day")} left`,
+  }[status];
+
+  const dateError = !form.fromDate || !form.toDate ? "Choose both dates."
+    : form.toDate < form.fromDate ? "The end date must be on or after the start date."
+      : form.toDate < today ? "The end date is already over." : null;
+  // A running period that began earlier keeps its start date, so its end can still be moved.
+  const minFrom = live.enabled && live.fromDate && live.fromDate < today ? live.fromDate : today;
+
+  const toggle = () => {
+    if (form.enabled) {
+      if (live.enabled) setTurningOff(true);
+      else { setForm(live); setError(null); }
+      return;
+    }
+    const from = form.fromDate >= today ? form.fromDate : today;
+    edit({ enabled: true, fromDate: from, toDate: form.toDate >= from ? form.toDate : from });
+  };
+
+  const payload = (f) => ({
+    enabled: f.enabled, fromDate: f.fromDate, toDate: f.toDate,
+    department: toCsv(f.departments), year: toCsv(f.years), reason: f.reason.trim(),
+  });
+
+  async function save(settings, rows, pendingChoice) {
+    setSaving(true);
+    setError(null);
+    try {
+      const { data } = await apiClient.post(ENDPOINT, { ...settings, pendingIds: rows.map((r) => r.id), pendingChoice });
+      show(data);
+      setRevision((n) => n + 1);
+      notify?.(
+        !settings.enabled ? "Auto-approval is off. New requests wait for you."
+          : `Auto-approval is ${settings.fromDate > todayIST() ? "scheduled for" : "on for"} ${formatRange(settings.fromDate, settings.toDate)}.` +
+            (pendingChoice === "MANUAL" ? ` ${plural(rows.length, "request")} left in your queue.` : ""),
+        "success"
+      );
+      onSaved?.();
+    } catch (err) {
+      setError(errorMessage(err, "Could not save. Check your connection and try again."));
+    } finally {
+      setReview(null);
+      setTurningOff(false);
+      setSaving(false);
+    }
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    if (saving || !dirty || dateError) return;
+    const settings = payload(form);
+    setSaving(true);
+    setError(null);
+    let rows;
+    try {
+      ({ data: rows } = await apiClient.post(`${ENDPOINT}/preview`, settings));
+    } catch (err) {
+      setError(errorMessage(err, "Could not check the waiting requests. Try again."));
+      setSaving(false);
+      return;
+    }
+    if (rows.length) {
+      setReview({ settings, rows, confirming: false });
+      setSaving(false);
+    } else await save(settings, [], null);
+  }
+
+  const next = role?.nextStage || "next stage";
+  const startsLater = review && review.settings.fromDate > today;
+  const waiting = review && plural(review.rows.length, "request");
+  const one = review?.rows.length === 1;
+  const scopeText = scope ? `${genderLabel(scope.gender).toLowerCase()} students, ${yearLabel(scope.year)}` : null;
+
+  return (
+    <div className="space-y-5">
+      <section className="panel">
+        <div className="flex items-center gap-3 p-5">
+          <span
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-lg)]"
+            style={status === "active" ? { background: "var(--color-success-soft)", color: "var(--color-success)" }
+              : status === "scheduled" ? { background: "var(--color-info-soft)", color: "var(--color-info)" }
+                : { background: "var(--theme-bg-soft)", color: "var(--theme-text-faint)" }}
+            aria-hidden="true"
+          >
+            {status === "scheduled" ? <CalendarClock size={19} /> : <Zap size={19} />}
+          </span>
+          <div className="min-w-0 flex-1" aria-live="polite">
+            <h2 id="auto-approval-status" className="text-[15px] font-semibold text-[var(--theme-text-primary)]">
+              {status === "off" && form.enabled ? "Turn on auto-approval" : `Auto-approval is ${status}`}
+            </h2>
+            <p className="mt-0.5 text-[13px] leading-snug text-[var(--theme-text-secondary)]">{statusText}</p>
+          </div>
+          <Switch checked={form.enabled} disabled={saving} onChange={toggle} labelledBy="auto-approval-status" />
+        </div>
+
+        {status !== "off" && (
+          <p className="break-words border-t border-[var(--theme-border)] px-5 py-3 text-[12.5px] text-[var(--theme-text-secondary)]">
+            {[describeFilter(live.departments, live.years, scope), live.reason, saved.setBy && `Set by ${saved.setBy}`].filter(Boolean).join(" · ")}
+          </p>
+        )}
+
+        {form.enabled && (
+          <form onSubmit={submit} noValidate className="space-y-5 border-t border-[var(--theme-border)] p-5">
+            <div>
+              <div className="grid grid-cols-1 gap-3 min-[440px]:grid-cols-2">
+                <Field label="From">
+                  {(props) => (
+                    <input {...props} type="date" className={FIELD} disabled={saving} min={minFrom} value={form.fromDate}
+                      onChange={(e) => { const v = e.target.value; edit({ fromDate: v, toDate: form.toDate && form.toDate < v ? v : form.toDate }); }} />
+                  )}
+                </Field>
+                <Field label="To">
+                  {(props) => (
+                    <input {...props} type="date" className={FIELD} disabled={saving} min={form.fromDate > today ? form.fromDate : today} value={form.toDate}
+                      onChange={(e) => edit({ toDate: e.target.value })} />
+                  )}
+                </Field>
+              </div>
+              {dateError && <p className="field-error" role="alert">{dateError}</p>}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {[["Today only", 0], ["3 days", 2], ["7 days", 6]].map(([label, days]) => (
+                  <Button key={label} size="sm" className="!h-9" disabled={saving}
+                    onClick={() => edit({ fromDate: today, toDate: addDaysIso(today, days) })}>{label}</Button>
+                ))}
+              </div>
+            </div>
+
+            <ChipGroup label="Departments" allLabel="All departments" options={departmentOptions} value={form.departments}
+              onChange={(v) => edit({ departments: v })} disabled={saving} />
+
+            {/* A deputy warden covers one year only, so a year choice would do nothing. */}
+            {(!scope || form.years.length > 0) && (
+              <ChipGroup label="Years" allLabel="All years" options={YEARS} value={form.years}
+                onChange={(v) => edit({ years: v })} disabled={saving} />
+            )}
+
+            <Field label="Reason" optional>
+              {(props) => (
+                <input {...props} type="text" className={FIELD} disabled={saving} maxLength={200} value={form.reason}
+                  placeholder="Official duty, leave…" onChange={(e) => edit({ reason: e.target.value })} />
+              )}
+            </Field>
+
+            {!dateError && (
+              <div className="rounded-[var(--radius-md)] bg-[var(--theme-card-muted)] px-3.5 py-3 text-[13px] leading-relaxed text-[var(--theme-text-secondary)]">
+                Requests from <strong className="font-semibold text-[var(--theme-text-primary)]">{form.departments.length ? form.departments.join(", ") : "all departments"}</strong>
+                {scopeText && ` (${scopeText})`}
+                {!scope && ` (${form.years.length ? form.years.map(yearLabel).join(", ") : "all years"})`}{" "}
+                are approved and sent to the {next} without your review,{" "}
+                {form.fromDate === form.toDate ? "on " : "from "}
+                <strong className="font-semibold text-[var(--theme-text-primary)]">
+                  {formatDate(form.fromDate)}{form.fromDate !== form.toDate && ` to ${formatDate(form.toDate)}`}
+                </strong>.
+              </div>
+            )}
+
+            {error && <Notice tone="danger" icon={AlertTriangle}>{error}</Notice>}
+
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+              {dirty && live.enabled && (
+                <Button size="lg" disabled={saving} onClick={() => { setForm(live); setError(null); }}>Undo changes</Button>
+              )}
+              <Button type="submit" variant="primary" size="lg" loading={saving && !review && !turningOff} disabled={!dirty || !!dateError || saving}>
+                {!dirty ? "Saved" : live.enabled ? "Save changes" : form.fromDate > today ? "Schedule auto-approval" : "Turn on auto-approval"}
+              </Button>
+            </div>
+          </form>
+        )}
+        {!form.enabled && error && <div className="p-5 pt-0"><Notice tone="danger" icon={AlertTriangle}>{error}</Notice></div>}
+      </section>
+
+      <PeriodHistory revision={revision} today={today} scope={scope} />
+
+      <ConfirmModal
+        isOpen={turningOff}
+        title={status === "scheduled" ? "Cancel the scheduled auto-approval?" : "Turn off auto-approval?"}
+        message="It stops now. New requests will wait for you to approve them."
+        confirmText="Turn off"
+        cancelText="Keep it on"
+        confirmVariant="warning"
+        loading={saving}
+        onConfirm={() => save({ ...payload(live), enabled: false }, [], null)}
+        onClose={() => setTurningOff(false)}
+      />
+
+      <Dialog
+        open={!!review}
+        onClose={() => setReview(null)}
+        dismissible={!saving}
+        icon={Inbox}
+        title={!review ? "" : review.confirming ? `Approve ${waiting}?` : `${waiting} already waiting`}
+        description={!review ? "" : review.confirming
+          ? startsLater
+            ? `On ${formatDate(review.settings.fromDate)}, ${one ? "it is" : "they are"} approved if still waiting, and sent to the ${next}.`
+            : `${one ? "It is" : "They are"} approved now and sent to the ${next}.`
+          : `${one ? "It matches your choice. Approve it too, or review it" : "They match your choice. Approve them too, or review them"} yourself? New requests are approved automatically either way.`}
+        footer={review && (review.confirming ? (
+          <>
+            <Button size="lg" disabled={saving} onClick={() => setReview((r) => ({ ...r, confirming: false }))}>Back</Button>
+            <Button size="lg" variant="primary" loading={saving} onClick={() => save(review.settings, review.rows, "APPROVE")}>Yes, approve</Button>
+          </>
+        ) : (
+          <>
+            <Button size="lg" loading={saving} onClick={() => save(review.settings, review.rows, "MANUAL")}>I will review {one ? "it" : "them"}</Button>
+            <Button size="lg" variant="primary" disabled={saving} onClick={() => setReview((r) => ({ ...r, confirming: true }))}>Approve {one ? "it" : `all ${review.rows.length}`}</Button>
+          </>
+        ))}
+      >
+        {review && (
+          <ul className="divide-y divide-[var(--theme-border)]">
+            {review.rows.map((r) => (
+              <li key={r.id} className="py-3 first:pt-1">
+                <p className="text-[14px] font-semibold text-[var(--theme-text-primary)]">{r.name}</p>
+                <p className="tnum mt-0.5 text-[13px] text-[var(--theme-text-secondary)]">{r.registerNo} · {r.department} · {yearLabel(r.year)}</p>
+                <p className="mt-0.5 text-[13px] text-[var(--theme-text-secondary)]">Away {formatRange(r.leaveDate, r.arrivalDate)}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Dialog>
+    </div>
+  );
 }

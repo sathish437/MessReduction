@@ -7,7 +7,9 @@ import com.hostel.MessReduction.Entity.Role;
 import com.hostel.MessReduction.Repo.StaffUsersRepo;
 import com.hostel.MessReduction.Service.StaffAuthService;
 import com.hostel.MessReduction.Service.StaffPositionService;
+import com.hostel.MessReduction.security.LoginLimit;
 import com.hostel.MessReduction.security.StaffUserDetails;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -22,10 +24,11 @@ public class StaffAuthController {
 
     private final StaffAuthService staffAuthService;
     private final StaffUsersRepo staffUsersRepo;
+    private final LoginLimit loginLimit;
 
     @PostMapping("/login")
-    public ResponseEntity<StaffLoginResDTO> login(@Valid @RequestBody StaffUsersReqDTO loginReqDTO) {
-        StaffLoginResDTO response = staffAuthService.login(loginReqDTO);
+    public ResponseEntity<StaffLoginResDTO> login(@Valid @RequestBody StaffUsersReqDTO loginReqDTO, HttpServletRequest request) {
+        StaffLoginResDTO response = loginLimit.guard(request, loginReqDTO.getUserName(), () -> staffAuthService.login(loginReqDTO));
         return ResponseEntity.ok(response);
     }
 

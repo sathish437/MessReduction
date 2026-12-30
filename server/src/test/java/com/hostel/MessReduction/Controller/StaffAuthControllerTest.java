@@ -33,6 +33,9 @@ class StaffAuthControllerTest {
     @Mock
     private StaffAuthService staffAuthService;
 
+    @org.mockito.Spy
+    private com.hostel.MessReduction.security.LoginLimit loginLimit = new com.hostel.MessReduction.security.LoginLimit();
+
     @InjectMocks
     private StaffAuthController staffAuthController;
 

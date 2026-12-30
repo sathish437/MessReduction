@@ -140,6 +140,12 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(map, HttpStatus.CONFLICT);
     }
 
+    @ExceptionHandler(TooManyLoginAttemptsException.class)
+    public ResponseEntity<HashMap<String, Object>> handleTooManyLoginAttempts(TooManyLoginAttemptsException exp) {
+        ResponseEntity<HashMap<String, Object>> answer = buildErrorResponse(exp.getMessage(), HttpStatus.TOO_MANY_REQUESTS);
+        return ResponseEntity.status(answer.getStatusCode()).header("Retry-After", String.valueOf(exp.getWaitSeconds())).body(answer.getBody());
+    }
+
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<HashMap<String, Object>> handleInvalidCredentials(InvalidCredentialsException exp) {
         logger.warn("Invalid credentials attempt: {}", exp.getMessage());

@@ -8,8 +8,10 @@ import com.hostel.MessReduction.DTO.ResDTO.AuthResponseDTO;
 import com.hostel.MessReduction.Service.HostelSsoService;
 import com.hostel.MessReduction.Service.StudentAuthService;
 import com.hostel.MessReduction.Service.StudentVerificationService;
+import com.hostel.MessReduction.security.LoginLimit;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -32,11 +34,12 @@ public class AuthController {
     private final StudentAuthService studentAuthService;
     private final StudentVerificationService studentVerificationService;
     private final HostelSsoService hostelSsoService;
+    private final LoginLimit loginLimit;
 
     @PostMapping("/login")
     @Operation(summary = "Student login with email and date of birth")
-    public ResponseEntity<AuthResponseDTO> login(@Valid @RequestBody StudentLoginReqDTO loginRequest) {
-        AuthResponseDTO response = studentAuthService.login(loginRequest);
+    public ResponseEntity<AuthResponseDTO> login(@Valid @RequestBody StudentLoginReqDTO loginRequest, HttpServletRequest request) {
+        AuthResponseDTO response = loginLimit.guard(request, loginRequest.getIdentifier(), () -> studentAuthService.login(loginRequest));
         return ResponseEntity.ok(response);
     }
 

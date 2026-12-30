@@ -222,8 +222,50 @@ public class BulkOperationsDeepFlowTest {
         f.setOfficeVisitConfirmed(true);
         f.setDuesCleared(true);
         f.setReceiptVerified(true);
-        f.setReceiptNumber("R-1001");
+        f.setReceiptNumber("R-" + f.getFormId());
+        f.setReceiptAmountPaise(100L);
+        f.setReceiptBillLineId(42L);
         return f;
+    }
+
+    @Test
+    void everyVerificationCombinationRequiresAllSixInputs() {
+        for (int mask = 0; mask < 64; mask++) {
+            ReductionForm f = new ReductionForm();
+            f.setOfficeVisitConfirmed((mask & 1) != 0);
+            f.setDuesCleared((mask & 2) != 0);
+            f.setReceiptVerified((mask & 4) != 0);
+            f.setReceiptNumber((mask & 8) != 0 ? "R1" : " ");
+            f.setReceiptAmountPaise((mask & 16) != 0 ? 1L : null);
+            f.setReceiptBillLineId((mask & 32) != 0 ? 42L : null);
+            assertEquals(mask == 63, f.isOfficeVerified(), "mask=" + mask);
+            f.clearOfficeVerification();
+            assertFalse(f.isOfficeVerified());
+            assertNull(f.getReceiptNumber());
+            assertNull(f.getReceiptAmountPaise());
+            assertNull(f.getReceiptBillLineId());
+        }
+    }
+
+    @Test
+    void duplicateOnAnotherBillIsReportedBeforeHistoryOrNotification() {
+        officeUser();
+        ReductionForm f = createForm(8L, FormStatus.PendingOffice, 2, "deputyWarden2");
+        when(reductionFormRepo.findByIdForUpdate(8L)).thenReturn(Optional.of(f));
+        var bills = mock(com.hostel.MessReduction.Service.LatestMessBillService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(reductionFormService, "latestBills", bills);
+        when(bills.matchesLatest(f, 43L)).thenReturn(true);
+        var req = new com.hostel.MessReduction.DTO.ReqDTO.OfficeVerificationReqDTO();
+        req.setReceiptVerified(true);
+        req.setReceiptNumber(" R1 ");
+        req.setReceiptAmountPaise(1);
+        req.setReceiptBillLineId(43L);
+        when(reductionFormRepo.saveAndFlush(f)).thenThrow(new org.springframework.dao.DataIntegrityViolationException(
+                "duplicate key violates unique constraint mr_unique_receipt_no"));
+        var ex = assertThrows(BadRequestException.class,
+                () -> reductionFormService.recordOfficeVerification(8L, req, "officeUser"));
+        assertTrue(ex.getMessage().contains("already recorded"));
+        verifyNoInteractions(reductionFormHistoryRepo, notificationService);
     }
 
     private void officeUser() {
@@ -282,9 +324,21 @@ public class BulkOperationsDeepFlowTest {
         assertFalse(f.isOfficeVerified());
 
         req.setReceiptNumber(" R-2044 ");
+        for (Number invalid : new Number[] {null, -1, 0L, 1.25}) {
+            req.setReceiptAmountPaise(invalid);
+            assertThrows(BadRequestException.class, () -> reductionFormService.recordOfficeVerification(8L, req, "officeUser"));
+        }
+        req.setReceiptAmountPaise(30750L);
+        req.setReceiptBillLineId(42L);
+        var bills = mock(com.hostel.MessReduction.Service.LatestMessBillService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(reductionFormService, "latestBills", bills);
+        assertThrows(BadRequestException.class, () -> reductionFormService.recordOfficeVerification(8L, req, "officeUser"));
+        when(bills.matchesLatest(f, 42L)).thenReturn(true);
         reductionFormService.recordOfficeVerification(8L, req, "officeUser");
         assertTrue(f.isOfficeVerified());
         assertEquals("R-2044", f.getReceiptNumber());
+        assertEquals(30750L, f.getReceiptAmountPaise());
+        assertEquals(42L, f.getReceiptBillLineId());
         assertNotNull(f.getVerifiedBy());
         assertNotNull(f.getVerifiedAt());
         verify(reductionFormHistoryRepo).save(argThat(h -> "Office verification recorded".equals(h.getEventType())

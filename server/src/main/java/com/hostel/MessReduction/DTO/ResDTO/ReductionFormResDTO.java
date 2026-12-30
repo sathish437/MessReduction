@@ -97,6 +97,8 @@ public class ReductionFormResDTO {
     private boolean receiptVerified;
     private boolean officeVerified;
     private String receiptNumber;
+    private Long receiptAmountPaise;
+    private Long receiptBillLineId;
     private String verificationNote;
     private String verifiedBy;
     private LocalDateTime verifiedAt;

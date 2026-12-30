@@ -64,6 +64,8 @@ public class ReductionFormService {
     private static final String ACTION_REJECT = "Reject";
 
     private final ReductionFormRepo reductionFormRepo;
+    @org.springframework.beans.factory.annotation.Autowired
+    private LatestMessBillService latestBills;
     private final StudentDetailsRepo studentDetailsRepo;
     private final ReductionFormHistoryRepo reductionFormHistoryRepo;
     private final ActivityLogService activityLogService;
@@ -1891,6 +1893,17 @@ public class ReductionFormService {
         if (req.isReceiptVerified() && (receipt == null || receipt.isEmpty())) {
             throw new BadRequestException("Enter the number of the receipt you checked.");
         }
+        Number amount = req.getReceiptAmountPaise();
+        if (req.isReceiptVerified()) {
+            if (!(amount instanceof Integer || amount instanceof Long) || amount.longValue() <= 0) {
+                throw new BadRequestException("Enter a positive receipt amount in whole paise.");
+            }
+            if (!latestBills.matchesLatest(form, req.getReceiptBillLineId())) {
+                throw new BadRequestException("Reload the latest finalized bill before verifying this receipt.");
+            }
+        }
+        form.setReceiptAmountPaise(req.isReceiptVerified() ? amount.longValue() : null);
+        form.setReceiptBillLineId(req.isReceiptVerified() ? req.getReceiptBillLineId() : null);
         form.setOfficeVisitConfirmed(req.isVisitedInPerson());
         form.setDuesCleared(req.isDuesCleared());
         form.setReceiptVerified(req.isReceiptVerified());
@@ -1898,7 +1911,14 @@ public class ReductionFormService {
         form.setVerificationNote(note == null || note.isEmpty() ? null : note);
         form.setVerifiedBy(auditName(userName));
         form.setVerifiedAt(com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDateTime());
-        reductionFormRepo.save(form);
+        try {
+            reductionFormRepo.saveAndFlush(form);
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            if (String.valueOf(ex.getMostSpecificCause().getMessage()).contains("mr_unique_receipt_no")) {
+                throw new BadRequestException("This receipt number is already recorded.");
+            }
+            throw ex;
+        }
         String summary = String.format("Visited in person: %s. Dues cleared: %s. Receipt checked: %s%s.%s",
                 yesNo(form.isOfficeVisitConfirmed()), yesNo(form.isDuesCleared()), yesNo(form.isReceiptVerified()),
                 form.getReceiptNumber() != null ? " (" + form.getReceiptNumber() + ")" : "",

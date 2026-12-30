@@ -283,6 +283,9 @@ public class RejectionLifecycleFlowTest {
         second.setOfficeVisitConfirmed(true);
         second.setDuesCleared(true);
         second.setReceiptVerified(true);
+        second.setReceiptNumber("R-712");
+        second.setReceiptAmountPaise(100L);
+        second.setReceiptBillLineId(42L);
         lenient().when(reductionFormRepo.findByIdForUpdate(712L)).thenReturn(Optional.of(second));
         when(reductionFormRepo.findByStudentDetailsStudentId(101L)).thenReturn(java.util.List.of(approved, second));
 

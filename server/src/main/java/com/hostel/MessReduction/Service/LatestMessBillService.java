@@ -48,11 +48,19 @@ public class LatestMessBillService {
         return out;
     }
 
+    public boolean matchesLatest(ReductionForm form, Long lineId) {
+        if (lineId == null || form.getStudentDetails() == null) return false;
+        String register = form.getStudentDetails().getRegisterNo();
+        if (register == null || register.isBlank()) return false;
+        Map<String, Object> row = latest(register);
+        return row != null && lineId.equals(row.get("billLineId"));
+    }
+
     private Map<String, Object> latest(String registerNo) {
         JdbcTemplate jdbc = hostelDbReadService.isConfigured() ? hostelDbReadService.getJdbcTemplate() : mainJdbc;
         try {
             List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT p.bill_year AS year, p.bill_month AS month, p.finalized_at AS \"finalizedAt\", " +
+                    "SELECT l.id AS \"billLineId\", p.bill_year AS year, p.bill_month AS month, p.finalized_at AS \"finalizedAt\", " +
                     "l.current_amount AS \"currentAmount\", l.previous_dues AS \"previousDues\", l.total_amount AS \"totalAmount\", " +
                     "l.mess_days AS \"messDays\" " +
                     "FROM mess_bill_lines l JOIN mess_bill_periods p ON p.id = l.period_id AND l.revision = p.revision " +

@@ -13,5 +13,8 @@ public class OfficeVerificationReqDTO {
     private boolean duesCleared;
     private boolean receiptVerified;
     private String receiptNumber;
+    // Preserve the JSON numeric type so fractional paise cannot be truncated to Long.
+    private Number receiptAmountPaise;
+    private Long receiptBillLineId;
     private String note;
 }

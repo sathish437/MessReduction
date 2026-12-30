@@ -84,6 +84,8 @@ public class ReductionFormMapper {
         reductionFormResDTO.setReceiptVerified(reductionForm.isReceiptVerified());
         reductionFormResDTO.setOfficeVerified(reductionForm.isOfficeVerified());
         reductionFormResDTO.setReceiptNumber(reductionForm.getReceiptNumber());
+        reductionFormResDTO.setReceiptAmountPaise(reductionForm.getReceiptAmountPaise());
+        reductionFormResDTO.setReceiptBillLineId(reductionForm.getReceiptBillLineId());
         reductionFormResDTO.setVerificationNote(reductionForm.getVerificationNote());
         reductionFormResDTO.setVerifiedBy(reductionForm.getVerifiedBy());
         reductionFormResDTO.setVerifiedAt(reductionForm.getVerifiedAt());

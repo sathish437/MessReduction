@@ -46,6 +46,16 @@ export default function OfficeVerification({ request, onSaved }) {
       setError("Enter the number of the receipt you checked.");
       return;
     }
+    const match = /^(\d{1,10})(?:\.(\d{1,2}))?$/.exec(values.amount.trim());
+    const paise = match ? Number(match[1] + (match[2] || "").padEnd(2, "0")) : 0;
+    if (values.receiptVerified && !paise) {
+      setError("Enter the receipt amount in rupees, for example 307.50.");
+      return;
+    }
+    if (values.receiptVerified && (!bill.data?.billLineId || (r.receiptBillLineId && r.receiptBillLineId !== bill.data.billLineId && values.receiptNumber.trim() === r.receiptNumber))) {
+      setError("Check the latest finalized bill and its receipt before saving.");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -54,6 +64,8 @@ export default function OfficeVerification({ request, onSaved }) {
         duesCleared: values.duesCleared,
         receiptVerified: values.receiptVerified,
         receiptNumber: values.receiptNumber.trim() || null,
+        receiptAmountPaise: values.receiptVerified ? paise : null,
+        receiptBillLineId: values.receiptVerified ? bill.data.billLineId : null,
         note: values.note.trim() || null,
       });
       onSaved?.(res.data);
@@ -99,6 +111,9 @@ export default function OfficeVerification({ request, onSaved }) {
         <Field label="Receipt number" required={values.receiptVerified} optional={!values.receiptVerified}>
           {(p) => <input {...p} value={values.receiptNumber} onChange={set("receiptNumber")} maxLength={60} autoComplete="off" className="w-full tnum" />}
         </Field>
+        <Field label="Receipt amount (₹)" required={values.receiptVerified} optional={!values.receiptVerified}>
+          {(p) => <input {...p} inputMode="decimal" value={values.amount} onChange={set("amount")} placeholder="307.50" className="w-full tnum" />}
+        </Field>
         <Field label="Note" optional>
           {(p) => <input {...p} value={values.note} onChange={set("note")} maxLength={500} autoComplete="off" className="w-full" />}
         </Field>
@@ -132,6 +147,7 @@ function fromRequest(r) {
     duesCleared: !!r.duesCleared,
     receiptVerified: !!r.receiptVerified,
     receiptNumber: r.receiptNumber || "",
+    amount: r.receiptAmountPaise == null ? "" : (r.receiptAmountPaise / 100).toFixed(2),
     note: r.verificationNote || "",
   };
 }

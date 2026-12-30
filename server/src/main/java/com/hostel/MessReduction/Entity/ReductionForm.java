@@ -176,6 +176,12 @@ public class ReductionForm {
     @Column(length = 60)
     private String receiptNumber;
 
+    @Column(name = "receipt_amount_paise")
+    private Long receiptAmountPaise;
+
+    @Column(name = "receipt_bill_line_id")
+    private Long receiptBillLineId;
+
     @Column(length = 500)
     private String verificationNote;
 
@@ -187,7 +193,10 @@ public class ReductionForm {
     private LocalDateTime verifiedAt;
 
     public boolean isOfficeVerified() {
-        return officeVisitConfirmed && duesCleared && receiptVerified;
+        return officeVisitConfirmed && duesCleared && receiptVerified
+                && receiptNumber != null && !receiptNumber.isBlank()
+                && receiptAmountPaise != null && receiptAmountPaise > 0
+                && receiptBillLineId != null && receiptBillLineId > 0;
     }
 
     public void clearOfficeVerification() {
@@ -195,6 +204,8 @@ public class ReductionForm {
         duesCleared = false;
         receiptVerified = false;
         receiptNumber = null;
+        receiptAmountPaise = null;
+        receiptBillLineId = null;
         verificationNote = null;
         verifiedBy = null;
         verifiedAt = null;

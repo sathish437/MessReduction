@@ -209,7 +209,7 @@ public class CentralIdentityService {
             return "Your GCES Hostel account is disabled until " + user.disabledUntil().toLocalDate() + ".";
         }
         if (!user.profileComplete()) {
-            return "Complete your first-time setup (set your own password) in the GCES Hostel app or GCES Office first, then sign in here with that password.";
+            return "Complete your first-time setup (set your own password) in the GCES Hostel app or at gces-hostel.gces.net.in first, then sign in here with that password.";
         }
         return null;
     }

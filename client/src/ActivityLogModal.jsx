@@ -15,11 +15,13 @@ import {
 } from "react-icons/fi";
 import apiClient from "./api/apiClient";
 import { getActiveDepartments } from "./api/departmentService";
+import { Segmented } from "./ui/kit";
+import { RECENT_MONTHS, groupByMonth, monthLabel, monthRange } from "./lib/months";
 
 export default function ActivityLogModal({ 
     isOpen, 
     onClose, 
-    actionTitle, 
+    onActionType,
     actionType, 
     themeColor = "emerald",
     role 
@@ -54,13 +56,7 @@ export default function ActivityLogModal({
     }, []);
 
     // Determine if the current log view is for Warden or Office (where Year filter is allowed)
-    const isWardenOrOffice = role 
-        ? (role === "Warden" || role === "Office") 
-        : (
-            (actionTitle?.toLowerCase().includes("warden") && !actionTitle?.toLowerCase().includes("deputy")) ||
-            actionTitle?.toLowerCase().includes("office") ||
-            (localStorage.getItem("staff_role") !== "DeputyWarden" && !actionTitle?.toLowerCase().includes("deputy"))
-        );
+    const isWardenOrOffice = role === "Warden" || role === "Office";
 
     const themeColors = {
         emerald: { bg: "bg-emerald-500/10", border: "border-emerald-500/30", text: "text-emerald-700 dark:text-emerald-400", activeBg: "bg-emerald-600 text-white dark:bg-emerald-500 dark:text-black" },
@@ -110,24 +106,6 @@ export default function ActivityLogModal({
             prevFiltersRef.current = { debouncedSearch, selectedDept, selectedYear, fromDate, toDate, size };
         }
     }, [debouncedSearch, selectedDept, selectedYear, fromDate, toDate, size, isOpen]);
-
-    // Display name helpers
-    // The actor is described by the stored role and, when recorded, the person who acted
-    // ("position (Name, STAFFID)"). Position names are keys only and are not shown or parsed.
-    const ROLE_LABELS = { DeputyWarden: "Deputy Warden", Warden: "Warden", Office: "Office", ADMIN: "Administrator" };
-    const formatActorName = (staffName, staffRole) => {
-        if (!staffName) return "—";
-        if (staffName === "SYSTEM") return "Auto Accept";
-        const person = /\(([^()]+)\)\s*$/.exec(staffName)?.[1];
-        const roleLabel = ROLE_LABELS[staffRole];
-        if (roleLabel && person) return `${roleLabel} - ${person}`;
-        return roleLabel || person || staffName;
-    };
-
-    const formatActionBadge = (action, staffName) => {
-        if (staffName === "SYSTEM") return "Auto Accept";
-        return action || "—";
-    };
 
     const formatYear = (year) => {
         if (!year && year !== 0) return "—";
@@ -194,6 +172,13 @@ export default function ActivityLogModal({
         return () => clearInterval(interval);
     }, [isOpen, fetchLogs]);
 
+    // A month sets both dates; the dates can still be changed to any other period.
+    const selectedMonth = RECENT_MONTHS.find((m) => monthRange(m).from === fromDate && monthRange(m).to === toDate) || "";
+    const chooseMonth = (m) => {
+        setFromDate(m ? monthRange(m).from : "");
+        setToDate(m ? monthRange(m).to : "");
+    };
+
     // Reset all filters
     const handleClearFilters = () => {
         setSearchTerm("");
@@ -237,10 +222,10 @@ export default function ActivityLogModal({
                                 </div>
                                 <div>
                                     <h3 className="text-base sm:text-xl font-bold text-[var(--theme-text-primary)] flex items-center gap-2">
-                                        {actionTitle} Logs
+                                        History
                                     </h3>
                                     <p className="text-[10px] sm:text-xs text-[var(--theme-text-secondary)]">
-                                        Viewing {actionType?.toLowerCase()} reduction request activity history
+                                        Requests decided at your stage, month by month
                                     </p>
                                 </div>
                             </div>
@@ -255,6 +240,8 @@ export default function ActivityLogModal({
 
                         {/* Filter Bar (fixed at top) */}
                         <div className="flex-shrink-0 py-2 sm:py-3 space-y-2">
+                            <Segmented label="Decision" value={actionType} onChange={(v) => { setPage(0); onActionType(v); }}
+                                options={[{ value: "Approved", label: "Approved" }, { value: "Rejected", label: "Rejected" }]} />
                             {/* Search Box */}
                             <div className="relative">
                                 <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-[var(--theme-text-faint)]">
@@ -266,7 +253,8 @@ export default function ActivityLogModal({
                                     value={searchTerm}
                                     onChange={(e) => setSearchTerm(e.target.value)}
                                     placeholder="Search student name, register no, or form ID..."
-                                    className="w-full bg-[var(--theme-card)] border border-[var(--theme-border)] rounded-xl pl-9 pr-8 py-1.5 sm:py-2 text-xs sm:text-sm text-[var(--theme-text-primary)] placeholder:text-[var(--theme-text-faint)] focus:outline-none focus:border-[var(--theme-btn-primary)] focus:ring-1 focus:ring-[var(--theme-btn-primary)]/20 transition-all"
+                                    style={{ paddingLeft: "2.25rem", paddingRight: "2rem" }}
+                                    className="w-full bg-[var(--theme-card)] border border-[var(--theme-border)] rounded-xl py-1.5 sm:py-2 text-xs sm:text-sm text-[var(--theme-text-primary)] placeholder:text-[var(--theme-text-faint)] focus:outline-none focus:border-[var(--theme-btn-primary)] focus:ring-1 focus:ring-[var(--theme-btn-primary)]/20 transition-all"
                                 />
                                 {searchTerm && (
                                     <button
@@ -280,7 +268,21 @@ export default function ActivityLogModal({
                             </div>
 
                             {/* Dropdowns and Date Filters */}
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 sm:gap-2.5 items-end">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 sm:gap-2.5 items-end">
+                                <div>
+                                    <label htmlFor="month-filter" className="block text-[9px] sm:text-[10px] uppercase tracking-wider text-[var(--theme-text-faint)] font-semibold mb-0.5 sm:mb-1">
+                                        Month
+                                    </label>
+                                    <select
+                                        id="month-filter"
+                                        value={selectedMonth}
+                                        onChange={(e) => chooseMonth(e.target.value)}
+                                        className="w-full bg-[var(--theme-card-muted)] border border-[var(--theme-border)] rounded-lg sm:rounded-xl px-2 py-1.5 text-[11px] sm:text-xs text-[var(--theme-text-primary)] focus:outline-none focus:border-[var(--theme-btn-primary)] transition-all cursor-pointer"
+                                    >
+                                        <option value="">All months</option>
+                                        {RECENT_MONTHS.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+                                    </select>
+                                </div>
                                 {/* Department Filter (Short Name / Code) */}
                                 <div>
                                     <label htmlFor="dept-filter" className="block text-[9px] sm:text-[10px] uppercase tracking-wider text-[var(--theme-text-faint)] font-semibold mb-0.5 sm:mb-1">
@@ -405,8 +407,42 @@ export default function ActivityLogModal({
                                     );
                                 }
 
+                                const months = groupByMonth(logs, (log) => log.timestamp);
+                                const when = (log) => log.timestamp ? new Date(log.timestamp).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+                                const status = (log) => log.auto ? (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-amber-500/10 text-amber-600 border border-amber-500/30">
+                                        Auto-approved
+                                    </span>
+                                ) : (
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase ${t.bg} ${t.text} ${t.border} border`}>
+                                        {log.action || "—"}
+                                    </span>
+                                );
+
                                 return (
-                                    <div className="w-full overflow-x-auto rounded-xl sm:rounded-2xl border border-[var(--theme-border)] bg-[var(--theme-card)]">
+                                    <>
+                                    {/* Phone: a card each, so who decided is seen without scrolling sideways. */}
+                                    <div className="space-y-4 sm:hidden">
+                                        {months.map(([month, rows]) => (
+                                            <section key={month} data-month={month}>
+                                                <h4 className="mb-2 text-[13px] font-semibold text-[var(--theme-text-primary)]">{monthLabel(month)}</h4>
+                                                <ul className="space-y-2">
+                                                    {rows.map((log) => (
+                                                        <li key={log.id} className="rounded-xl border border-[var(--theme-border)] bg-[var(--theme-card)] p-3 text-[13px] text-[var(--theme-text-secondary)]">
+                                                            <div className="flex items-start justify-between gap-3">
+                                                                <strong className="min-w-0 break-words font-semibold text-[var(--theme-text-primary)]">{log.studentName || '—'}</strong>
+                                                                <span className="shrink-0">{status(log)}</span>
+                                                            </div>
+                                                            <p>{[log.registerNo || log.studentId, log.department, log.year && formatYear(log.year)].filter(Boolean).join(' · ')}</p>
+                                                            <p className="mt-1.5 text-[var(--theme-text-primary)]">By {log.actedBy || "—"}</p>
+                                                            <p className="text-[12px]">{when(log)} · Form #{log.formId}</p>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            </section>
+                                        ))}
+                                    </div>
+                                    <div className="hidden w-full overflow-x-auto sm:block rounded-xl sm:rounded-2xl border border-[var(--theme-border)] bg-[var(--theme-card)]">
                                         <table className="w-full text-left border-collapse min-w-[700px]">
                                             <thead>
                                                 <tr className="border-b border-[var(--theme-border)] bg-[var(--theme-card-muted)] text-[10px] sm:text-[11px] font-bold text-[var(--theme-text-secondary)] uppercase tracking-wider">
@@ -416,12 +452,17 @@ export default function ActivityLogModal({
                                                     <th className="py-2 sm:py-3 px-2.5 sm:px-3.5">Department</th>
                                                     {isWardenOrOffice && <th className="py-2 sm:py-3 px-2.5 sm:px-3.5">Year</th>}
                                                     <th className="py-2 sm:py-3 px-2.5 sm:px-3.5">Status</th>
-                                                    <th className="py-2 sm:py-3 px-2.5 sm:px-3.5">Staff Role</th>
-                                                    <th className="py-2 sm:py-3 px-2.5 sm:px-3.5">Timestamp</th>
+                                                    <th className="py-2 sm:py-3 px-2.5 sm:px-3.5">By</th>
+                                                    <th className="py-2 sm:py-3 px-2.5 sm:px-3.5">Date</th>
                                                 </tr>
                                             </thead>
                                             <tbody className="divide-y divide-[var(--theme-border)] text-[11px] sm:text-xs text-[var(--theme-text-primary)]">
-                                                {logs.map((log) => (
+                                                {months.map(([month, rows]) => (
+                                                <React.Fragment key={month}>
+                                                <tr className="bg-[var(--theme-card-muted)]" data-month={month}>
+                                                    <th colSpan={isWardenOrOffice ? 8 : 7} scope="colgroup" className="py-2 px-2.5 sm:px-3.5 text-left text-[12px] font-semibold text-[var(--theme-text-primary)]">{monthLabel(month)}</th>
+                                                </tr>
+                                                {rows.map((log) => (
                                                     <tr key={log.id} className="hover:bg-[var(--theme-card-muted)] transition-colors">
                                                         <td className="py-2 sm:py-2.5 px-2.5 sm:px-3.5 font-semibold text-[var(--theme-text-secondary)] whitespace-nowrap">#{log.formId}</td>
                                                         <td className="py-2 sm:py-2.5 px-2.5 sm:px-3.5 font-medium text-[var(--theme-text-primary)] whitespace-nowrap">{log.studentName || '—'}</td>
@@ -433,25 +474,20 @@ export default function ActivityLogModal({
                                                             </td>
                                                         )}
                                                         <td className="py-2 sm:py-2.5 px-2.5 sm:px-3.5 whitespace-nowrap">
-                                                            {log.staffName === "SYSTEM" ? (
-                                                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                                                                    Auto Accept
-                                                                </span>
-                                                            ) : (
-                                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase ${t.bg} ${t.text} ${t.border} border`}>
-                                                                    {formatActionBadge(log.action, log.staffName)}
-                                                                </span>
-                                                            )}
+                                                            {status(log)}
                                                         </td>
-                                                        <td className="py-2 sm:py-2.5 px-2.5 sm:px-3.5 text-[var(--theme-text-secondary)] whitespace-nowrap">{formatActorName(log.staffName, log.staffRole)}</td>
+                                                        <td className="py-2 sm:py-2.5 px-2.5 sm:px-3.5 text-[var(--theme-text-secondary)] min-w-[180px]">{log.actedBy || "—"}</td>
                                                         <td className="py-2 sm:py-2.5 px-2.5 sm:px-3.5 text-[var(--theme-text-faint)] text-[10px] sm:text-[11px] font-mono whitespace-nowrap">
-                                                            {log.timestamp ? new Date(log.timestamp).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : '—'}
+                                                            {when(log)}
                                                         </td>
                                                     </tr>
+                                                ))}
+                                                </React.Fragment>
                                                 ))}
                                             </tbody>
                                         </table>
                                     </div>
+                                    </>
                                 );
                             })()}
                         </div>

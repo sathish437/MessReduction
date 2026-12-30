@@ -208,9 +208,10 @@ public class ReductionFormService {
         
         java.util.List<com.hostel.MessReduction.DTO.ResDTO.ReductionFormResDTO> formDTOs = new java.util.ArrayList<>();
         if (forms != null) {
+            var names = new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo);
             for (com.hostel.MessReduction.Entity.ReductionForm form : forms) {
                 if (form != null && !form.isDeletedByStudent()) {
-                    formDTOs.add(com.hostel.MessReduction.MappingDTO.ReductionFormMapper.mapToReductionFormResDTO(form));
+                    formDTOs.add(names.addTo(ReductionFormMapper.mapToReductionFormResDTO(form), form, false));
                 }
             }
         }
@@ -324,7 +325,8 @@ public class ReductionFormService {
         if (form.getCurrentStatus() == FormStatus.PendingWarden || form.getCurrentStatus() == FormStatus.PendingDeputyWarden || form.getCurrentStatus() == FormStatus.PendingOffice) {
             throw new InvalidStatusException("Pending requests cannot be edited");
         }
-        return ReductionFormMapper.mapToReductionFormResDTO(form);
+        return new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo)
+                .addTo(ReductionFormMapper.mapToReductionFormResDTO(form), form, false);
     }
 
     public ReductionFormResDTO resubmitForm(Long formId, Long studentId, ReductionFormReqDTO dto) {
@@ -422,7 +424,8 @@ public class ReductionFormService {
         }
         
         notifyStudentTrackingUpdate(form, "Application resubmitted");
-        return ReductionFormMapper.mapToReductionFormResDTO(form);
+        return new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo)
+                .addTo(ReductionFormMapper.mapToReductionFormResDTO(form), form, false);
     }
 
     public void deleteStudentRequest(Long formId, Long studentId) {
@@ -462,8 +465,9 @@ public class ReductionFormService {
         reductionFormRepo.findByFormIdAndStudentDetailsStudentIdAndIsActiveTrue(formId, studentId)
                 .orElseThrow(() -> new ReductionFormNotFoundException("Form not found or not owned by the student"));
 
+        var names = new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo);
         return reductionFormHistoryRepo.findByReductionFormFormIdAndIsActiveTrueOrderByEventTimestampAsc(formId).stream()
-                .map(this::mapHistoryToDTO)
+                .map(h -> mapHistoryToDTO(h, names))
                 .toList();
     }
 
@@ -473,9 +477,10 @@ public class ReductionFormService {
         if (forms.isEmpty()) {
             return java.util.Collections.emptyList();
         }
+        var names = new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo);
         return forms.stream()
                 .filter(form -> !form.isDeletedByStudent())
-                .map(ReductionFormMapper::mapToReductionFormResDTO)
+                .map(form -> names.addTo(ReductionFormMapper.mapToReductionFormResDTO(form), form, false))
                 .toList();
     }
 
@@ -507,9 +512,10 @@ public class ReductionFormService {
                     : reductionFormRepo.findByCurrentStatusAndYearAndIsActiveTrue(FormStatus.PendingWarden, wardenYear);
         }
 
+        var names = new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo);
         return forms.stream()
                 .filter(this::canAccessApprovedForm)
-                .map(this::staffForm)
+                .map(f -> staffForm(f, names))
                 .toList();
     }
 
@@ -517,9 +523,10 @@ public class ReductionFormService {
         autoDeactivateAllExpiredForms();
         validateDeputyWardenUser(userName);
         List<ReductionForm> forms = reductionFormRepo.findByCurrentStatusAndAssignedDeputyWardenAndIsActiveTrue(FormStatus.PendingDeputyWarden, userName);
+        var names = new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo);
         return forms.stream()
                 .filter(this::canAccessApprovedForm)
-                .map(this::staffForm)
+                .map(f -> staffForm(f, names))
                 .toList();
     }
 
@@ -528,7 +535,7 @@ public class ReductionFormService {
         validateDeputyWardenUser(userName);
         ReductionForm form = getFormOrThrow(formId);
         validateAssignedDeputyWarden(form, userName);
-        return ReductionFormMapper.mapToReductionFormResDTO(form);
+        return staffForm(form, new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo));
     }
 
     public List<ReductionFormResDTO> officePendingStatus(String userName, String gender, Integer year) {
@@ -553,9 +560,10 @@ public class ReductionFormService {
             forms = reductionFormRepo.findByCurrentStatusAndIsActiveTrue(FormStatus.PendingOffice);
         }
 
+        var names = new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo);
         return forms.stream()
                 .filter(this::canAccessApprovedForm)
-                .map(this::staffForm)
+                .map(f -> staffForm(f, names))
                 .toList();
     }
 
@@ -1397,7 +1405,7 @@ public class ReductionFormService {
         activityLogService.createLog(activityLogRequest);
     }
 
-    private ReductionFormHistoryResDTO mapHistoryToDTO(ReductionFormHistory history) {
+    private ReductionFormHistoryResDTO mapHistoryToDTO(ReductionFormHistory history, com.hostel.MessReduction.utils.ActorNames names) {
         boolean auto = "AUTO_ACCEPT".equals(history.getEventType());
         String stage = history.getFromStatus() == FormStatus.PendingDeputyWarden ? "Deputy Warden" : "Warden";
         return new ReductionFormHistoryResDTO(
@@ -1406,7 +1414,7 @@ public class ReductionFormService {
                 history.getFromStatus(),
                 history.getToStatus(),
                 auto ? "Approved by " + stage : history.getEventType(),
-                auto ? stage : history.getPerformedBy(),
+                auto ? names.decidedBy(history, history.getReductionForm()) : names.text(history.getPerformedBy()),
                 auto ? null : history.getComment(),
                 history.getEventTimestamp()
         );
@@ -1479,16 +1487,34 @@ public class ReductionFormService {
         }
     }
 
-    public List<ReductionFormResDTO> getOfficeReportData() {
+    /** What the office report lists. A null or empty value means no limit; dates are leaving days. */
+    public record ReportFilter(LocalDate from, LocalDate to, Gender hostel, List<String> departments, List<Integer> years) {
+        public static final ReportFilter ALL = new ReportFilter(null, null, null, null, null);
+
+        boolean covers(ReductionForm f) {
+            StudentDetails s = f.getStudentDetails();
+            return (hostel == null || (s != null && s.getGender() == hostel))
+                    && (departments == null || departments.isEmpty() || (s != null && departments.contains(s.getDepartment())))
+                    && (years == null || years.isEmpty() || years.contains(f.getYear()));
+        }
+    }
+
+    /** Approved reductions for the preview and the Excel file, so both always list the same. */
+    public List<ReductionFormResDTO> getOfficeReportData(ReportFilter filter) {
+        if (filter.from() != null && filter.to() != null && filter.from().isAfter(filter.to())) {
+            throw new BadRequestException("The start date must be on or before the end date.");
+        }
         LocalDate today = com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate();
-        LocalDate fourMonthsAgo = today.minusMonths(4);
-        LocalDate futureBound = today.plusYears(5);
         List<ReductionForm> reports = reductionFormRepo.findByCurrentStatusAndLeaveDateBetweenOrderByLeaveDateAsc(
-                FormStatus.Approved, fourMonthsAgo, futureBound
+                FormStatus.Approved,
+                filter.from() != null ? filter.from() : today.minusMonths(4),
+                filter.to() != null ? filter.to() : today.plusYears(5)
         );
         int adminN = getHolidayDeductionDays();
+        var names = new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo);
         return reports.stream()
-                .map(form -> ReductionFormMapper.mapToOfficeReportDTO(form, adminN))
+                .filter(filter::covers)
+                .map(form -> names.addTo(ReductionFormMapper.mapToOfficeReportDTO(form, adminN), form, true))
                 .toList();
     }
 
@@ -1906,7 +1932,7 @@ public class ReductionFormService {
         saveFormHistory(form, "Office verification recorded", FormStatus.PendingOffice, FormStatus.PendingOffice, userName,
                 summary.length() > 1000 ? summary.substring(0, 1000) : summary);
         notifyStudentTrackingUpdate(form, form.isOfficeVerified() ? "Verified at the hostel office" : "Office verification updated");
-        return ReductionFormMapper.mapToReductionFormResDTO(form);
+        return staffForm(form, new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo));
     }
 
     private static String yesNo(boolean b) {
@@ -1925,10 +1951,11 @@ public class ReductionFormService {
                                 String updatedBy, int matched, long approved, long manual) {}
 
     public List<PeriodSummary> approvalPeriods(String username) {
+        var names = new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo);
         return periods.findByUsernameOrderByIdDesc(username).stream().map(p -> {
             var decisions = p.getDecisions().values();
             return new PeriodSummary(p.getId(), p.getFromDate(), p.getToDate(), p.getDepartment(),
-                    p.getYear(), p.getStartedAt(), p.getClosedAt(), p.getUpdatedBy(), decisions.size(),
+                    p.getYear(), p.getStartedAt(), p.getClosedAt(), names.text(p.getUpdatedBy()), decisions.size(),
                     decisions.stream().filter(d -> d == Decision.APPROVED).count(),
                     decisions.stream().filter(d -> d == Decision.MANUAL).count());
         }).toList();
@@ -2006,11 +2033,11 @@ public class ReductionFormService {
         if (s.getPeriod() != null) s.getPeriod().getDecisions().put(f.getFormId(), Decision.APPROVED);
     }
 
-    private ReductionFormResDTO staffForm(ReductionForm form) {
-        var dto = ReductionFormMapper.mapToReductionFormResDTO(form);
-        if (form.getHistory() != null) dto.setAutoApprovedBy(form.getHistory().stream()
-                .filter(h -> "AUTO_ACCEPT".equals(h.getEventType()))
-                .map(h -> h.getFromStatus() == FormStatus.PendingDeputyWarden ? "Deputy Warden" : "Warden")
+    private ReductionFormResDTO staffForm(ReductionForm form, com.hostel.MessReduction.utils.ActorNames names) {
+        var dto = names.addTo(ReductionFormMapper.mapToReductionFormResDTO(form), form, true);
+        dto.setAutoApprovedBy(dto.getDecisions().stream()
+                .filter(d -> Boolean.TRUE.equals(d.auto()))
+                .map(com.hostel.MessReduction.DTO.ResDTO.DecisionDTO::by)
                 .distinct().toList());
         return dto;
     }
@@ -2362,6 +2389,7 @@ public class ReductionFormService {
 
         // Fetch history to populate approval times and actors
         List<ReductionFormHistory> history = form.getHistory();
+        var names = new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo);
         if (history != null) {
             for (ReductionFormHistory h : history) {
                 if (h.getToStatus() == null) {
@@ -2372,24 +2400,25 @@ public class ReductionFormService {
                     tracking.setRejectedBy(h.getToStatus().name().replace("Rejected", ""));
                     tracking.setRejectionReason(form.getRejectReason() != null ? form.getRejectReason() : h.getComment());
                     tracking.setRejectedTime(h.getEventTimestamp());
+                    tracking.setRejectedByName(names.decidedBy(h, form));
                 }
 
                 // If it moved TO PendingWarden, it means DeputyWarden approved it
                 if (h.getToStatus() == FormStatus.PendingWarden && h.getFromStatus() == FormStatus.PendingDeputyWarden) {
                     tracking.setDeputyApprovalTime(h.getEventTimestamp());
-                    tracking.setDeputyWardenName("AUTO_ACCEPT".equals(h.getEventType()) ? "Deputy Warden" : h.getPerformedBy());
+                    tracking.setDeputyWardenName(names.decidedBy(h, form));
                 }
 
                 // If it moved TO PendingOffice, it means Warden approved it
                 if (h.getToStatus() == FormStatus.PendingOffice && h.getFromStatus() == FormStatus.PendingWarden) {
                     tracking.setWardenApprovalTime(h.getEventTimestamp());
-                    tracking.setWardenName("AUTO_ACCEPT".equals(h.getEventType()) ? "Warden" : h.getPerformedBy());
+                    tracking.setWardenName(names.decidedBy(h, form));
                 }
 
                 // If it moved TO Approved, it means Office approved it
                 if (h.getToStatus() == FormStatus.Approved) {
                     tracking.setOfficeApprovalTime(h.getEventTimestamp());
-                    tracking.setOfficeName(h.getPerformedBy());
+                    tracking.setOfficeName(names.decidedBy(h, form));
                     
                     if (h.getPerformedBy() != null && h.getPerformedBy().startsWith("SYSTEM")) {
                         tracking.setAutoAccepted(true);

@@ -133,15 +133,20 @@ public class StaffPositionService {
         }
     }
 
-    /** What a position is, in words: "Deputy Warden - Boys hostel, Year 3". */
+    /** What a position is, in words: "3rd year Deputy Warden, Boys hostel". */
     public static String label(StaffUsers p) {
         if (p == null || p.getRole() == null) return "";
         return switch (p.getRole()) {
-            case DeputyWarden -> "Deputy Warden - " + (p.getGender() == Gender.FEMALE ? "Girls" : "Boys") + " hostel, Year " + p.getYear();
-            case Warden -> p.getYear() == null ? "Warden - All years" : "Warden - Year " + p.getYear();
+            case DeputyWarden -> ordinal(p.getYear()) + " year Deputy Warden, " + (p.getGender() == Gender.FEMALE ? "Girls" : "Boys") + " hostel";
+            case Warden -> p.getYear() == null ? "Warden, all years" : ordinal(p.getYear()) + " year Warden";
             case Office -> "Hostel Office";
             case ADMIN -> "Mess Reduction Administrator";
         };
+    }
+
+    private static String ordinal(Integer n) {
+        if (n == null) return "";
+        return n + (n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th");
     }
 
     /** The role of the position with this user name, if it is a position (students are not). */

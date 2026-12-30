@@ -40,6 +40,12 @@ public class ActivityLogServiceTest {
     @Mock
     private com.hostel.MessReduction.Repo.StudentDetailsRepo studentDetailsRepo;
 
+    @Mock
+    private com.hostel.MessReduction.Repo.ReductionFormHistoryRepo historyRepo;
+
+    @Mock
+    private com.hostel.MessReduction.Repo.StaffUsersRepo staffUsersRepo;
+
     @InjectMocks
     private ActivityLogService activityLogService;
 
@@ -60,6 +66,38 @@ public class ActivityLogServiceTest {
         sampleLog.setTimestamp(LocalDateTime.now());
         sampleLog.setArrivalDate(LocalDate.now().plusDays(5));
         sampleLog.setActive(true);
+    }
+
+    @Test
+    void listedLogNamesThePersonOfTheNearestDecision() {
+        var form = new com.hostel.MessReduction.Entity.ReductionForm();
+        form.setFormId(101L);
+        var position = new com.hostel.MessReduction.Entity.StaffUsers();
+        position.setUserName("warden");
+        position.setRole(Role.Warden);
+        position.setYear(3);
+        when(staffUsersRepo.findByUserName("warden")).thenReturn(java.util.Optional.of(position));
+        var earlier = decision(form, "warden (B. Rani, STF013)", sampleLog.getTimestamp().minusDays(2));
+        var same = decision(form, "warden (A. Kumar, STF012)", sampleLog.getTimestamp().minusSeconds(1));
+        when(historyRepo.findByReductionFormFormIdIn(List.of(101L))).thenReturn(List.of(earlier, same));
+        when(activityLogRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(sampleLog)));
+
+        var row = activityLogService.getLogsByRoleAndAction(Role.Warden, "Approved", 0, 10, "warden").getContent().get(0);
+
+        assertEquals("A. Kumar, 3rd year Warden", row.getActedBy());
+        assertFalse(row.isAuto());
+    }
+
+    private static com.hostel.MessReduction.Entity.ReductionFormHistory decision(
+            com.hostel.MessReduction.Entity.ReductionForm form, String by, LocalDateTime at) {
+        var h = new com.hostel.MessReduction.Entity.ReductionFormHistory();
+        h.setReductionForm(form);
+        h.setFromStatus(com.hostel.MessReduction.Entity.FormStatus.PendingWarden);
+        h.setToStatus(com.hostel.MessReduction.Entity.FormStatus.PendingOffice);
+        h.setPerformedBy(by);
+        h.setEventTimestamp(at);
+        return h;
     }
 
     @Test

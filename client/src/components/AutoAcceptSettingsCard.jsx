@@ -3,12 +3,12 @@ import { AlertTriangle, CalendarClock, Check, History, Inbox, RotateCcw, Zap } f
 import apiClient from "../api/apiClient";
 import { getActiveDepartments } from "../api/departmentService";
 import { Dialog } from "../ui/Dialog";
+import MonthGroups from "../ui/MonthGroups";
 import { Badge, Button, Card, EmptyState, Field, Notice, Skeleton } from "../ui/kit";
 import ConfirmModal from "./ConfirmModal";
 import { addDaysIso, daysBetween, errorMessage, formatDate, formatDateTime, genderLabel, parseActor, yearLabel } from "../lib/requests";
 
 const ENDPOINT = "/api/hostelStaff/staff/auto-accept";
-const HISTORY_STEP = 5;
 const YEARS = ["1", "2", "3", "4"].map((y) => ({ value: y, label: yearLabel(y) }));
 // 16px on phones: iOS zooms the page when a smaller field is tapped.
 const FIELD = "w-full min-w-0 !text-[16px] sm:!text-[14px]";
@@ -139,10 +139,14 @@ function PeriodRow({ period: p, today, scope }) {
   );
 }
 
+function periodSummary(periods) {
+  const approved = periods.reduce((n, p) => n + p.approved, 0);
+  return `${plural(periods.length, "period")} · ${plural(approved, "request")} approved automatically`;
+}
+
 function PeriodHistory({ revision, today, scope }) {
   const [periods, setPeriods] = useState(null);
   const [failed, setFailed] = useState(false);
-  const [shown, setShown] = useState(HISTORY_STEP);
   useEffect(() => {
     const controller = new AbortController();
     const load = () => apiClient.get(`${ENDPOINT}/history`, { signal: controller.signal })
@@ -154,22 +158,19 @@ function PeriodHistory({ revision, today, scope }) {
   }, [revision]);
 
   return (
-    <Card title="History" description="Your earlier and current auto-approval periods.">
+    <Card title="History" description="Auto-approval periods by month.">
       {!periods && !failed && <div className="space-y-3 p-5"><Skeleton className="h-4 w-40" /><Skeleton className="h-4 w-56" /></div>}
       {/* A failed refresh keeps the list that is already on screen. */}
       {!periods && failed && <p role="alert" className="p-5 text-[13px] text-[var(--color-danger)]">Could not load the history. It is tried again every minute.</p>}
       {periods?.length === 0 && <EmptyState compact icon={History} title="No periods yet">When you turn on auto-approval, each period is listed here.</EmptyState>}
       {periods?.length > 0 && (
-        <ul className="divide-y divide-[var(--theme-border)]">
-          {periods.slice(0, shown).map((p) => <PeriodRow key={p.id} period={p} today={today} scope={scope} />)}
-        </ul>
-      )}
-      {periods?.length > shown && (
-        <div className="border-t border-[var(--theme-border)] p-3 text-center">
-          <Button variant="ghost" onClick={() => setShown((n) => n + HISTORY_STEP)}>
-            Show {Math.min(HISTORY_STEP, periods.length - shown)} more
-          </Button>
-        </div>
+        <MonthGroups items={periods} dateOf={(p) => p.fromDate} summary={periodSummary}>
+          {(list) => (
+            <ul className="divide-y divide-[var(--theme-border)]">
+              {list.map((p) => <PeriodRow key={p.id} period={p} today={today} scope={scope} />)}
+            </ul>
+          )}
+        </MonthGroups>
       )}
     </Card>
   );

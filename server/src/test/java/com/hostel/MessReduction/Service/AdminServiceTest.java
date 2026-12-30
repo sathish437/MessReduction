@@ -41,6 +41,9 @@ class AdminServiceTest {
     @Mock
     private SystemSettingsRepo systemSettingsRepo;
 
+    @Mock
+    private com.hostel.MessReduction.Repo.StaffUsersRepo staffUsersRepo;
+
     @InjectMocks
     private AdminService adminService;
 

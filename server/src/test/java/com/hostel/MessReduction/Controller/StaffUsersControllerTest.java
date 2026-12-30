@@ -134,7 +134,7 @@ class StaffUsersControllerTest {
         form.setFormId(501L);
         form.setCurrentStatus(FormStatus.Approved);
 
-        when(reductionFormService.getOfficeReportData()).thenReturn(List.of(form));
+        when(reductionFormService.getOfficeReportData(any())).thenReturn(List.of(form));
 
         mockMvc.perform(get("/api/hostelStaff/staff/office/download-report"))
                 .andExpect(status().isOk())

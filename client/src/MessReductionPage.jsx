@@ -8,6 +8,7 @@ import { logoutStudent } from "./services/authService";
 import { useStudentTrackSse } from "./hooks/useStudentTrackSse";
 import { Dialog, Sheet } from "./ui/Dialog";
 import { Button, Card, EmptyState, Field, KeyValue, Notice, PageHeader, Skeleton, StatusPill } from "./ui/kit";
+import MonthGroups from "./ui/MonthGroups";
 import StatusTimeline from "./ui/StatusTimeline";
 import RequestForm from "./student/RequestForm";
 import { EMPTY_FORM, formFromRequest } from "./student/formModel";
@@ -22,7 +23,7 @@ import {
   isApproved,
   isPending,
   isRejected,
-  parseActor,
+  monthSummary,
   rejectedStageOf,
   stageLabel,
   statusMeta,
@@ -54,7 +55,7 @@ function CurrentRequest({ form, tracking, onTrack, onEdit, onNew, onDelete, busy
   const approved = isApproved(status);
   const rejectedBy = rejected ? stageLabel(rejectedStageOf({ ...form, currentStatus: status, rejectedBy: tracking?.rejectedBy })) : null;
   const reason = tracking?.rejectionReason || form.rejectReason;
-  const rejector = parseActor(tracking?.rejectedBy);
+  const rejector = tracking?.rejectedByName || form.decisions?.findLast((d) => d.action === "Rejected")?.by;
 
   const headline = approved
     ? "Your mess reduction is approved"
@@ -99,7 +100,7 @@ function CurrentRequest({ form, tracking, onTrack, onEdit, onNew, onDelete, busy
 
       {rejected && (
         <div className="px-5 pb-1 sm:px-6">
-          <Notice tone="danger" icon={CircleAlert} title={rejector?.staffId ? `Reason given by ${rejector.name}` : `Reason from the ${rejectedBy.toLowerCase()}`}>
+          <Notice tone="danger" icon={CircleAlert} title={rejector ? `Reason given by ${rejector}` : `Reason from the ${rejectedBy.toLowerCase()}`}>
             {reason || "No reason was recorded."}
           </Notice>
         </div>
@@ -687,15 +688,17 @@ export default function MessReductionPage() {
 
           {tab === "history" && (
             <div className="space-y-5">
-              <PageHeader title="Request history" description="Every request you have submitted, newest first." />
+              <PageHeader title="Request history" description="Every request you have submitted, by the month you leave." />
               <div className="panel overflow-hidden">
                 {forms.length === 0 ? (
                   <EmptyState icon={History} title="No requests yet" action={<Button onClick={startNew}>Start a request</Button>}>
                     Requests you submit appear here with their decisions.
                   </EmptyState>
                 ) : (
+                  <MonthGroups items={forms} dateOf={(f) => f.leaveDate} summary={monthSummary}>
+                    {(list) => (
                   <ul className="divide-y divide-[var(--theme-border)]">
-                    {forms.map((f) => (
+                    {list.map((f) => (
                       <li key={f.formId}>
                         <button
                           type="button"
@@ -716,6 +719,8 @@ export default function MessReductionPage() {
                       </li>
                     ))}
                   </ul>
+                    )}
+                  </MonthGroups>
                 )}
               </div>
             </div>

@@ -57,6 +57,12 @@ export function parseActor(raw) {
   return { position: null, name: text, staffId: null };
 }
 
+/** "3 requests · 5 reduced days" for the requests of one month. Only approved ones reduce. */
+export function monthSummary(forms) {
+  const days = forms.reduce((t, f) => t + (isApproved(f.currentStatus) && !f.deletedByStudent ? Number(f.totalHolidays) || 0 : 0), 0);
+  return `${forms.length} ${forms.length === 1 ? "request" : "requests"} · ${days} reduced ${days === 1 ? "day" : "days"}`;
+}
+
 const pad = (n) => String(n).padStart(2, "0");
 
 /** Parse 'YYYY-MM-DD' (or ISO datetime) as a local calendar date. */

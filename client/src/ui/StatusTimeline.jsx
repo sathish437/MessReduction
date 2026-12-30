@@ -1,5 +1,5 @@
 import { Check, X, Clock3 } from "lucide-react";
-import { STAGES, isApproved, isRejected, rejectedStageOf, statusMeta, parseActor, formatDateTime } from "../lib/requests";
+import { STAGES, isApproved, isRejected, rejectedStageOf, statusMeta, formatDateTime } from "../lib/requests";
 
 const ORDER = STAGES.map((s) => s.id);
 
@@ -15,10 +15,15 @@ function buildSteps(form, tracking) {
   const currentStage = approved ? "COMPLETED" : rejected ? rejectedAt : statusMeta(status).stage;
   const currentIdx = currentStage === "COMPLETED" ? ORDER.length : ORDER.indexOf(currentStage);
 
+  const last = (stage, action) => form?.decisions?.findLast((d) => d.stage === stage && d.action === action);
+  const actor = (stage, who, at) => {
+    const d = last(stage, "Approved");
+    return { who: who || d?.by, at: at || d?.at, auto: d?.auto };
+  };
   const actorFor = {
-    DEPUTY_WARDEN: { who: tracking?.deputyWardenName, at: tracking?.deputyApprovalTime },
-    WARDEN: { who: tracking?.wardenName, at: tracking?.wardenApprovalTime },
-    OFFICE: { who: tracking?.officeName, at: tracking?.officeApprovalTime },
+    DEPUTY_WARDEN: actor("DeputyWarden", tracking?.deputyWardenName, tracking?.deputyApprovalTime),
+    WARDEN: actor("Warden", tracking?.wardenName, tracking?.wardenApprovalTime),
+    OFFICE: actor("Office", tracking?.officeName, tracking?.officeApprovalTime),
   };
 
   return STAGES.map((stage, idx) => {
@@ -35,13 +40,12 @@ function buildSteps(form, tracking) {
       detail = form?.resubmissionCount > 0 ? `Resubmitted ${form.resubmissionCount === 1 ? "once" : `${form.resubmissionCount} times`}` : null;
     } else if (state === "done") {
       const a = actorFor[stage.id];
-      const actor = parseActor(a?.who);
-      detail = stage.id === "OFFICE" && tracking?.autoAccepted ? "Confirmed automatically" : actor ? `Approved by ${actor.name}` : "Approved";
+      detail = stage.id === "OFFICE" && tracking?.autoAccepted ? "Confirmed automatically"
+        : a.who ? `${a.auto ? "Auto-approved, set by" : "Approved by"} ${a.who}` : "Approved";
       time = a?.at;
     } else if (state === "rejected") {
-      const a = actorFor[stage.id];
-      const actor = parseActor(a?.who);
-      detail = actor ? `Rejected by ${actor.name}` : "Rejected";
+      const by = tracking?.rejectedByName || form?.decisions?.findLast((d) => d.action === "Rejected")?.by;
+      detail = by ? `Rejected by ${by}` : "Rejected";
       time = tracking?.rejectedTime || form?.rejectedAt;
     } else if (state === "current") {
       detail = "Awaiting review";

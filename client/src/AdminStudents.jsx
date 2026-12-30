@@ -1,12 +1,14 @@
 import { X, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import React, { useEffect, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { MdSearch, MdPeople, MdVisibility } from 'react-icons/md';
 import apiClient from './api/apiClient';
 import { getActiveDepartments } from './api/departmentService';
 import { useDebounce } from './hooks/useDebounce';
 import Toast from './components/Toast';
-import { errorMessage, formatDate, hostelLabel, statusMeta, yearLabel } from './lib/requests';
+import MonthGroups from './ui/MonthGroups';
+import { errorMessage, formatDate, formatDateTime, hostelLabel, monthSummary, statusMeta, yearLabel } from './lib/requests';
 
 const SORTABLE_COLUMNS = [
   { key: 'registerNo', label: 'Reg no' },
@@ -16,6 +18,42 @@ const SORTABLE_COLUMNS = [
 ];
 
 const COLUMN_COUNT = 8;
+
+/** One request with everyone who decided it, by name and role. */
+function RequestRow({ request: r }) {
+  const meta = statusMeta(r.currentStatus);
+  const counted = r.currentStatus === 'Approved' && !r.deletedByStudent;
+  return (
+    <li className="px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="tnum text-[13.5px] font-semibold text-[var(--theme-text-primary)]">
+          {formatDate(r.leaveDate)} – {formatDate(r.arrivalDate)}
+        </p>
+        <span className="flex flex-wrap gap-1.5">
+          <span className={`badge badge-${meta.tone}`}>{meta.label}</span>
+          {r.deletedByStudent && <span className="badge badge-neutral">Deleted by student</span>}
+        </span>
+      </div>
+      <p className="mt-1 break-words text-[12.5px] text-[var(--theme-text-secondary)]">
+        {[counted && `${r.totalHolidays ?? 0} reduced days${r.monthWiseHolidays ? ` (${r.monthWiseHolidays})` : ''}`, r.reason].filter(Boolean).join(' · ')}
+      </p>
+      {r.decisions?.length > 0 && (
+        <ul className="mt-2 space-y-1 text-[12.5px] text-[var(--theme-text-primary)]">
+          {r.decisions.map((d, i) => (
+            <li key={i} className="break-words">
+              <span className={d.action === 'Rejected' ? 'font-medium text-[var(--color-danger)]' : 'font-medium text-[var(--color-success)]'}>
+                {d.auto ? 'Auto-approved, set by' : `${d.action} by`}
+              </span>{' '}
+              {d.by}
+              <span className="tnum text-[var(--theme-text-faint)]"> · {formatDateTime(d.at)}</span>
+              {d.reason && <span className="block text-[var(--theme-text-secondary)]">Reason: {d.reason}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
 
 const AdminStudents = () => {
   const [students, setStudents] = useState([]);
@@ -298,8 +336,8 @@ const AdminStudents = () => {
         </div>
       </div>
 
-      {/* Details: the student's requests */}
-      {selectedStudent && (
+      {/* Details: the student's requests. In the body, above the side menu and the top bar. */}
+      {selectedStudent && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             className="absolute inset-0 backdrop-blur-[2px]"
@@ -353,44 +391,20 @@ const AdminStudents = () => {
               ) : history.length === 0 ? (
                 <p className="text-[13px] text-[var(--theme-text-secondary)]">This student has no mess reduction requests.</p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="data-table min-w-[720px]">
-                    <thead>
-                      <tr>
-                        <th>Leave date</th>
-                        <th>To date</th>
-                        <th>Arrival date</th>
-                        <th>Status</th>
-                        <th className="text-right">Reduced days</th>
-                        <th>By month</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {history.map((r) => {
-                        const meta = statusMeta(r.currentStatus);
-                        const counted = r.currentStatus === 'Approved' && !r.deletedByStudent;
-                        return (
-                          <tr key={r.formId} style={counted ? undefined : { opacity: 0.75 }}>
-                            <td className="tnum whitespace-nowrap">{formatDate(r.leaveDate)}</td>
-                            <td className="tnum whitespace-nowrap">{r.toDate ? formatDate(r.toDate) : '—'}</td>
-                            <td className="tnum whitespace-nowrap">{formatDate(r.arrivalDate)}</td>
-                            <td className="whitespace-nowrap">
-                              <span className={`badge badge-${meta.tone}`}>{meta.label}</span>
-                              {r.deletedByStudent && (
-                                <span className="ml-1.5 badge badge-neutral">Deleted by student</span>
-                              )}
-                            </td>
-                            <td className="tnum text-right">{counted ? (r.totalHolidays ?? 0) : '—'}</td>
-                            <td className="whitespace-nowrap text-[12.5px]">{counted ? (r.monthWiseHolidays || '—') : '—'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                  <p className="mt-3 text-[11.5px] text-[var(--theme-text-secondary)]">
-                    Reduced days are shown for approved requests only. The leaving day and the arrival day are always billed.
-                  </p>
+                <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--theme-border)]">
+                  <MonthGroups items={history} dateOf={(r) => r.leaveDate} summary={monthSummary}>
+                    {(list) => (
+                      <ul className="divide-y divide-[var(--theme-border)]">
+                        {list.map((r) => <RequestRow key={r.formId} request={r} />)}
+                      </ul>
+                    )}
+                  </MonthGroups>
                 </div>
+              )}
+              {history.length > 0 && (
+                <p className="mt-3 text-[11.5px] text-[var(--theme-text-secondary)]">
+                  A leave is listed in the month it starts. Reduced days are shown for approved requests only. The leaving day and the arrival day are always billed.
+                </p>
               )}
             </div>
 
@@ -403,7 +417,8 @@ const AdminStudents = () => {
               </button>
             </div>
           </motion.div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

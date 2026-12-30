@@ -9,6 +9,7 @@ import java.util.List;
 @Repository
 public interface ReductionFormHistoryRepo extends JpaRepository<ReductionFormHistory, Long> {
     List<ReductionFormHistory> findByReductionFormFormIdOrderByEventTimestampAsc(Long formId);
+    List<ReductionFormHistory> findByReductionFormFormIdIn(java.util.Collection<Long> formIds);
     List<ReductionFormHistory> findByReductionFormFormIdAndIsActiveTrueOrderByEventTimestampAsc(Long formId);
 
     @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)

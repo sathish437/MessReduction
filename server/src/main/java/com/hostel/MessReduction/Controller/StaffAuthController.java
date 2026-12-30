@@ -32,6 +32,15 @@ public class StaffAuthController {
         return ResponseEntity.ok(response);
     }
 
+    /** Who is signed in and all the roles they hold, for the Profile page. */
+    @GetMapping("/profile")
+    public ResponseEntity<?> profile(Authentication authentication) {
+        if (authentication == null || !(authentication.getPrincipal() instanceof StaffUserDetails staff)) {
+            return ResponseEntity.status(403).build();
+        }
+        return ResponseEntity.ok(staffAuthService.profile(staff));
+    }
+
     /**
      * Dedicated token validation endpoint.
      * Returns auth identity info if token is valid.

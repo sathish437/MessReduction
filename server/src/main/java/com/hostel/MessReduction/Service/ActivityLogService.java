@@ -5,9 +5,13 @@ import com.hostel.MessReduction.DTO.ReqDTO.ActivityLogRequest;
 import com.hostel.MessReduction.DTO.ResDTO.ActivityLogResponse;
 import com.hostel.MessReduction.Entity.ActivityLog;
 import com.hostel.MessReduction.Entity.ReductionForm;
+import com.hostel.MessReduction.Entity.ReductionFormHistory;
 import com.hostel.MessReduction.Entity.Role;
 import com.hostel.MessReduction.Repo.ActivityLogRepository;
+import com.hostel.MessReduction.Repo.ReductionFormHistoryRepo;
 import com.hostel.MessReduction.Repo.ReductionFormRepo;
+import com.hostel.MessReduction.Repo.StaffUsersRepo;
+import com.hostel.MessReduction.utils.ActorNames;
 import jakarta.annotation.PostConstruct;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
@@ -32,10 +36,16 @@ public class ActivityLogService {
     private final ActivityLogRepository activityLogRepository;
     private final ReductionFormRepo reductionFormRepo;
     private final com.hostel.MessReduction.Repo.StudentDetailsRepo studentDetailsRepo;
+    private final ReductionFormHistoryRepo historyRepo;
+    private final StaffUsersRepo staffUsersRepo;
 
     public ActivityLogService(ActivityLogRepository activityLogRepository,
                               ReductionFormRepo reductionFormRepo,
-                              com.hostel.MessReduction.Repo.StudentDetailsRepo studentDetailsRepo) {
+                              com.hostel.MessReduction.Repo.StudentDetailsRepo studentDetailsRepo,
+                              ReductionFormHistoryRepo historyRepo,
+                              StaffUsersRepo staffUsersRepo) {
+        this.historyRepo = historyRepo;
+        this.staffUsersRepo = staffUsersRepo;
         this.activityLogRepository = activityLogRepository;
         this.reductionFormRepo = reductionFormRepo;
         this.studentDetailsRepo = studentDetailsRepo;
@@ -167,8 +177,7 @@ public class ActivityLogService {
         Specification<ActivityLog> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
-            // 1. Is active
-            predicates.add(cb.isTrue(root.get("isActive")));
+            // 1. Every month is listed: a log turns inactive once the student is back, and stays history.
 
             // 2. Action match (Approved / Rejected)
             predicates.add(cb.equal(root.get("action"), action));
@@ -240,14 +249,41 @@ public class ActivityLogService {
         Map<Long, Integer> resolvedYears = resolveMissingYears(logPage.getContent());
         Map<Long, String> resolvedRegisterNos = resolveRegisterNos(logPage.getContent());
 
+        Map<Long, List<ReductionFormHistory>> decisions = decisionsOf(logPage.getContent());
+        ActorNames names = new ActorNames(staffUsersRepo);
+
         return logPage.map(log -> {
             Integer resolvedYear = log.getYear();
             if (resolvedYear == null && log.getFormId() != null) {
                 resolvedYear = resolvedYears.get(log.getFormId());
             }
             String resolvedRegisterNo = log.getStudentId() != null ? resolvedRegisterNos.get(log.getStudentId()) : null;
-            return mapToResponse(log, resolvedYear, resolvedRegisterNo);
+            return addActor(mapToResponse(log, resolvedYear, resolvedRegisterNo), log,
+                    decisions.getOrDefault(log.getFormId(), List.of()), names);
         });
+    }
+
+    private Map<Long, List<ReductionFormHistory>> decisionsOf(List<ActivityLog> logs) {
+        List<Long> formIds = logs.stream().map(ActivityLog::getFormId).filter(Objects::nonNull).distinct().toList();
+        if (formIds.isEmpty()) return Map.of();
+        return historyRepo.findByReductionFormFormIdIn(formIds).stream()
+                .filter(h -> ActorNames.stageOf(h) != null && h.getEventTimestamp() != null)
+                .collect(Collectors.groupingBy(h -> h.getReductionForm().getFormId()));
+    }
+
+    /**
+     * A log keeps the position only; the person is in the request's history. A resubmitted
+     * request can be decided more than once at a stage, so the decision nearest in time is used.
+     */
+    private ActivityLogResponse addActor(ActivityLogResponse row, ActivityLog log, List<ReductionFormHistory> decisions, ActorNames names) {
+        Optional<ReductionFormHistory> match = log.getTimestamp() == null ? Optional.empty() : decisions.stream()
+                .filter(h -> ActorNames.stageOf(h) == log.getStaffRole()
+                        && ActorNames.isRejection(h) == "Rejected".equals(log.getAction()))
+                .min(Comparator.comparing(h -> java.time.Duration.between(h.getEventTimestamp(), log.getTimestamp()).abs()));
+        row.setActedBy(match.map(h -> names.decidedBy(h, h.getReductionForm()))
+                .orElseGet(() -> names.positionLabel(log.getStaffName())));
+        row.setAuto(match.map(h -> ActorNames.isAutomatic(h.getPerformedBy())).orElse(ActorNames.isAutomatic(log.getStaffName())));
+        return row;
     }
 
     private Map<Long, Integer> resolveMissingYears(List<ActivityLog> logs) {

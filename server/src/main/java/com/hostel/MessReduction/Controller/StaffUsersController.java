@@ -19,7 +19,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import com.hostel.MessReduction.Entity.Gender;
+import org.springframework.format.annotation.DateTimeFormat;
+
 import java.io.IOException;
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -227,13 +231,25 @@ public class StaffUsersController {
     }
 
     @GetMapping("/staff/office/report-data")
-    public ResponseEntity<List<ReductionFormResDTO>> getOfficeReportData() {
-        return ResponseEntity.ok(reductionFormService.getOfficeReportData());
+    public ResponseEntity<List<ReductionFormResDTO>> getOfficeReportData(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Gender hostel,
+            @RequestParam(required = false) List<String> departments,
+            @RequestParam(required = false) List<Integer> years) {
+        return ResponseEntity.ok(reductionFormService.getOfficeReportData(
+                new ReductionFormService.ReportFilter(from, to, hostel, departments, years)));
     }
 
     @GetMapping("/staff/office/download-report")
-    public ResponseEntity<byte[]> downloadOfficeReport() throws IOException {
-        List<ReductionFormResDTO> reports = reductionFormService.getOfficeReportData();
+    public ResponseEntity<byte[]> downloadOfficeReport(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Gender hostel,
+            @RequestParam(required = false) List<String> departments,
+            @RequestParam(required = false) List<Integer> years) throws IOException {
+        List<ReductionFormResDTO> reports = reductionFormService.getOfficeReportData(
+                new ReductionFormService.ReportFilter(from, to, hostel, departments, years));
         byte[] excelBytes = ExcelReportHelper.generateExcelReport(reports);
         
         return ResponseEntity.ok()

@@ -1,6 +1,7 @@
 package com.hostel.MessReduction.utils;
 
 import com.hostel.MessReduction.DTO.ResDTO.ReductionFormResDTO;
+import com.hostel.MessReduction.Entity.Role;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
@@ -9,6 +10,14 @@ import java.io.IOException;
 import java.util.List;
 
 public class ExcelReportHelper {
+
+    /** The person who approved a stage last, with their role. */
+    private static String approver(ReductionFormResDTO report, Role stage) {
+        if (report.getDecisions() == null) return "";
+        return report.getDecisions().stream()
+                .filter(d -> d.stage() == stage && "Approved".equals(d.action()))
+                .reduce((first, last) -> last).map(d -> d.by() + (Boolean.TRUE.equals(d.auto()) ? " (auto-approval)" : "")).orElse("");
+    }
 
     public static byte[] generateExcelReport(List<ReductionFormResDTO> reports) throws IOException {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -23,7 +32,7 @@ public class ExcelReportHelper {
             // Columns
             String[] columns = {
                 "Student Name", "Register Number", "Gender", "Year", "Department",
-                "Leave Date", "Arrival Date", "Total Holidays", "Month-wise Holidays", "Assigned Deputy Warden", "Final Status"
+                "Leave Date", "Arrival Date", "Total Holidays", "Month-wise Holidays", "Deputy Warden", "Warden", "Hostel Office", "Final Status"
             };
 
             // Header Row
@@ -48,8 +57,12 @@ public class ExcelReportHelper {
                 row.createCell(6).setCellValue(report.getArrivalDate() != null ? report.getArrivalDate().toString() : "");
                 row.createCell(7).setCellValue(report.getTotalHolidays() != null ? report.getTotalHolidays() : 0L);
                 row.createCell(8).setCellValue(report.getMonthWiseHolidays() != null ? report.getMonthWiseHolidays() : "");
-                row.createCell(9).setCellValue(report.getAssignedDeputyWarden() != null ? report.getAssignedDeputyWarden() : "");
-                row.createCell(10).setCellValue(report.getCurrentStatus() != null ? report.getCurrentStatus().name() : "");
+                String deputy = approver(report, Role.DeputyWarden);
+                row.createCell(9).setCellValue(!deputy.isEmpty() || report.getAssignedDeputyWardenLabel() == null
+                        ? deputy : report.getAssignedDeputyWardenLabel());
+                row.createCell(10).setCellValue(approver(report, Role.Warden));
+                row.createCell(11).setCellValue(approver(report, Role.Office));
+                row.createCell(12).setCellValue(report.getCurrentStatus() != null ? report.getCurrentStatus().name() : "");
             }
 
             // Auto-fit columns

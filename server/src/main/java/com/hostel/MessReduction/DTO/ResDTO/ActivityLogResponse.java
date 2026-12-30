@@ -23,6 +23,25 @@ public class ActivityLogResponse {
     private boolean isActive;
     private Integer year;
     private String registerNo;
+    /** The person who acted, with their role; auto when their auto-approval did it. */
+    private String actedBy;
+    private boolean auto;
+
+    public String getActedBy() {
+        return actedBy;
+    }
+
+    public void setActedBy(String actedBy) {
+        this.actedBy = actedBy;
+    }
+
+    public boolean isAuto() {
+        return auto;
+    }
+
+    public void setAuto(boolean auto) {
+        this.auto = auto;
+    }
 
     public ActivityLogResponse() {
     }

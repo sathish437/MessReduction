@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { LayoutDashboard, ListChecks, FileBarChart2, Settings2, RefreshCw, ArrowRight, Inbox, CheckCircle2, XCircle, Layers } from "lucide-react";
+import { LayoutDashboard, ListChecks, FileBarChart2, Settings2, RefreshCw, ArrowRight, Inbox, CheckCircle2, XCircle, Layers, History, UserRound } from "lucide-react";
 import AppLayout from "../components/AppLayout";
 import Toast from "../components/Toast";
 import ConfirmModal from "../components/ConfirmModal";
@@ -17,6 +17,7 @@ import RequestQueue from "./RequestQueue";
 import RequestSheet from "./RequestSheet";
 import RejectDialog from "./RejectDialog";
 import OfficeReports from "./OfficeReports";
+import StaffProfile from "./StaffProfile";
 
 function readStaffPerson() {
   try {
@@ -236,8 +237,10 @@ export default function ReviewWorkspace({ role }) {
     { key: "queue", label: "Review queue", mobileLabel: "Queue", icon: ListChecks, badge: pendingCount || undefined },
     ...(role.reports ? [{ key: "reports", label: "Reports", icon: FileBarChart2 }] : []),
     ...(role.autoAccept ? [{ key: "automation", label: "Auto-approval", mobileLabel: "Automation", icon: Settings2 }] : []),
+    { key: "history", label: "History", icon: History, onClick: () => setLog("Approved") },
+    { key: "profile", label: "Profile", icon: UserRound },
   ];
-  const titles = { overview: "Overview", queue: "Review queue", reports: "Reports", automation: "Auto-approval" };
+  const titles = { overview: "Overview", queue: "Review queue", reports: "Reports", automation: "Auto-approval", profile: "Profile" };
 
   const oldest = useMemo(
     () => [...q.requests].sort((a, b) => new Date(a.submittedAt || 0) - new Date(b.submittedAt || 0)).slice(0, 5),
@@ -434,6 +437,13 @@ export default function ReviewWorkspace({ role }) {
         </div>
       )}
 
+      {view === "profile" && (
+        <div className="space-y-5">
+          <PageHeader title="Profile" description="Your details and the roles you hold in Mess Reduction." />
+          <StaffProfile />
+        </div>
+      )}
+
       <RequestSheet key={openId}
         request={openRequest}
         role={role}
@@ -491,7 +501,7 @@ export default function ReviewWorkspace({ role }) {
         isOpen={!!log}
         onClose={() => setLog(null)}
         actionType={log || "Approved"}
-        actionTitle={log ? role.logTitles[log] : ""}
+        onActionType={setLog}
         themeColor="blue"
         role={role.logRole}
       />

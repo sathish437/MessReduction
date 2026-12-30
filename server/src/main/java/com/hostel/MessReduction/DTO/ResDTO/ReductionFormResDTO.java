@@ -38,6 +38,11 @@ public class ReductionFormResDTO {
     private String roomNo;
     @NotBlank
     private String assignedDeputyWarden;
+    /** The assigned position in words: "3rd year Deputy Warden, Boys hostel". */
+    private String assignedDeputyWardenLabel;
+    /** Who approved or rejected, with their role, oldest first (see ActorNames). */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    private java.util.List<DecisionDTO> decisions;
     @NotNull
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate leaveDate;

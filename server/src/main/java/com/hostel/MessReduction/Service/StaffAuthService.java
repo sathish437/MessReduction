@@ -103,6 +103,17 @@ public class StaffAuthService {
                 row.getGender() == null ? null : row.getGender().name(), row.getYear());
     }
 
+    /** The signed-in person and every role they hold now, as assigned in GCES Office. */
+    public Map<String, Object> profile(com.hostel.MessReduction.security.StaffUserDetails staff) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("staffId", staff.getActorId());
+        m.put("name", staff.getActorName());
+        m.put("position", staff.getUsername());
+        m.put("positionLabel", StaffPositionService.label(staff.getStaffUsers()));
+        m.put("roles", describe(staffPositionService.positionsFor(centralIdentityService.activeAssignments(staff.getActorId()))));
+        return m;
+    }
+
     public static List<Map<String, String>> describe(List<StaffPositionService.Position> positions) {
         return positions.stream().map(p -> {
             Map<String, String> m = new LinkedHashMap<>();

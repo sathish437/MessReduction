@@ -226,6 +226,22 @@ public class BulkOperationsDeepFlowTest {
         return f;
     }
 
+    @Test
+    @DisplayName("Office verification needs the visit, the dues and the receipt together, and clears fully")
+    void everyVerificationCombinationNeedsAllThreeChecks() {
+        for (int mask = 0; mask < 8; mask++) {
+            ReductionForm f = new ReductionForm();
+            f.setOfficeVisitConfirmed((mask & 1) != 0);
+            f.setDuesCleared((mask & 2) != 0);
+            f.setReceiptVerified((mask & 4) != 0);
+            f.setReceiptNumber("R-1");
+            assertEquals(mask == 7, f.isOfficeVerified(), "mask=" + mask);
+            f.clearOfficeVerification();
+            assertFalse(f.isOfficeVerified());
+            assertNull(f.getReceiptNumber());
+        }
+    }
+
     private void officeUser() {
         StaffUsers officeUser = new StaffUsers();
         officeUser.setUserId(30L);

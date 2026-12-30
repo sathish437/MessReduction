@@ -33,6 +33,7 @@ public class RequestTrackingResDTO {
     
     private String rejectionReason;
     private String rejectedBy; // Which role rejected it
+    private String rejectedByName; // The person who rejected it, with their role
     @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime rejectedTime;
 

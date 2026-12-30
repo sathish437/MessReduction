@@ -174,7 +174,14 @@ function StaffLogin({ onNavigate }) {
               }}
             >
               <FiAlertCircle className="mt-[1px] shrink-0" size={14} />
-              <span>{error}</span>
+              <span>
+                {error}
+                {/first-time setup/i.test(error) && (
+                  <a className="mt-1.5 block font-semibold underline" href="https://gces-hostel.gces.net.in/#staff">
+                    Open gces-hostel.gces.net.in
+                  </a>
+                )}
+              </span>
             </div>
           )}
 

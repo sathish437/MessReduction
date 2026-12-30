@@ -43,6 +43,7 @@ public class AdminService {
     private final StudentDetailsRepo studentDetailsRepo;
     private final ReductionFormRepo reductionFormRepo;
     private final com.hostel.MessReduction.Repo.SystemSettingsRepo systemSettingsRepo;
+    private final com.hostel.MessReduction.Repo.StaffUsersRepo staffUsersRepo;
 
     @Transactional(readOnly = true)
     public PaginatedResponseDTO<StudentResponseDTO> getStudents(
@@ -121,10 +122,11 @@ public class AdminService {
     public List<ReductionFormResDTO> getStudentReductions(Long studentId) {
         findStudent(studentId);
         int deduction = getHolidayDeductionDays();
+        var names = new com.hostel.MessReduction.utils.ActorNames(staffUsersRepo);
         return reductionFormRepo.findByStudentDetailsStudentId(studentId).stream()
                 .sorted(Comparator.comparing(ReductionForm::getLeaveDate, Comparator.nullsLast(Comparator.reverseOrder()))
                         .thenComparing(ReductionForm::getFormId, Comparator.nullsLast(Comparator.reverseOrder())))
-                .map(form -> ReductionFormMapper.mapToOfficeReportDTO(form, deduction))
+                .map(form -> names.addTo(ReductionFormMapper.mapToOfficeReportDTO(form, deduction), form, true))
                 .toList();
     }
 

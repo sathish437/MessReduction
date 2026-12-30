@@ -4,9 +4,10 @@ import React, { useState, useEffect } from 'react';
 import { initialsOf } from './lib/requests';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MdPeople, MdMenu } from 'react-icons/md';
+import { MdPeople, MdPerson, MdMenu } from 'react-icons/md';
 import { logout } from './services/authService';
 import AdminStudents from './AdminStudents';
+import StaffProfile from './staff/StaffProfile';
 import logo from './assets/1000088399.png';
 
 const readAdminPerson = () => {
@@ -43,7 +44,8 @@ const AdminLayout = () => {
   // Read-only: a history of each student's mess reductions. Students, positions, settings
   // and extra requests are all managed in GCES Office.
   const menuItems = [
-    { path: '/admin/students', icon: <MdPeople size={19} />, label: 'Student reductions' }
+    { path: '/admin/students', icon: <MdPeople size={19} />, label: 'Student reductions' },
+    { path: '/admin/profile', icon: <MdPerson size={19} />, label: 'Profile' }
   ];
 
   const activeItem = menuItems.find(item => location.pathname.startsWith(item.path));
@@ -52,7 +54,7 @@ const AdminLayout = () => {
     await logout();
   };
 
-  const renderAdminContent = () => <AdminStudents />;
+  const renderAdminContent = () => (activeItem?.path === '/admin/profile' ? <StaffProfile /> : <AdminStudents />);
 
   const expanded = isMobile ? true : sidebarOpen;
 

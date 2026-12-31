@@ -75,7 +75,6 @@ public class AutoAcceptWorkflowTest {
         student.setGender(Gender.MALE);
         student.setCurrentYear(2);
         student.setDailySubmissionCount(0);
-        student.setExtraSubmissionGranted(0);
         student.setEmailId("auto@example.com");
 
         deputyWarden = new StaffUsers();

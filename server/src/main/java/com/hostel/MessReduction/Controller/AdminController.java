@@ -13,7 +13,7 @@ import java.util.List;
 
 /**
  * The Mess Reduction administrator's area is a read-only history of each student's mess
- * reductions. Students, positions, settings and extra requests are all managed in GCES
+ * reductions. Students, positions and settings are all managed in GCES
  * Office, so this controller has no write endpoints.
  */
 @RestController

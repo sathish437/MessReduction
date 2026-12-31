@@ -28,7 +28,6 @@ class StaffPendingCountTest {
     private final CentralIdentityService central = mock(CentralIdentityService.class);
     private final SystemSettingsRepo settings = mock(SystemSettingsRepo.class);
     private final ReductionFormRepo forms = mock(ReductionFormRepo.class);
-    private final ExtraSubmissionRequestRepo extra = mock(ExtraSubmissionRequestRepo.class);
     private final NotificationService notices = notices();
 
     private NotificationService notices() {
@@ -88,7 +87,6 @@ class StaffPendingCountTest {
         ReductionFormService service = new ReductionFormService(forms, null, null, null, notices, staff, null, null, null,
                 null, null, new StaffPositionService(staff, mock(org.springframework.security.crypto.password.PasswordEncoder.class)));
         service.setCentralIdentityService(central);
-        service.setExtraRequests(extra);
         return service;
     }
 
@@ -129,35 +127,14 @@ class StaffPendingCountTest {
     }
 
     @Test
-    void extraRequestsAreTheOfficesNeverTheAdministrators() {
+    void theAdministratorOnlyViewsAndIsNotTold() {
         Map<String, List<CentralIdentityService.Assignment>> people = new LinkedHashMap<>();
         people.put("ADM", List.of(duty("ADMIN", null, null)));
         people.put("OFF", List.of(duty("OFFICE", null, null)));
         when(central.activeStaffAssignments()).thenReturn(people);
-        waiting();
-        when(extra.countByStatusAndCreatedAtGreaterThanEqual(eq(RequestStatus.PENDING), any())).thenReturn(1L);
+        waiting(form(FormStatus.PendingOffice, "x", 2));
 
-        var told = service().staffPendingCounts();
-
-        assertEquals(List.of(new ReductionFormService.StaffCount("OFF", "1 request pending",
-                "1 extra submission request is waiting for the Hostel Office. Decide in GCES Office before midnight.")), told);
-    }
-
-    @Test
-    void anExtraRequestIsPutInTheOfficesBellOnly() {
-        StudentDetailsRepo students = mock(StudentDetailsRepo.class);
-        StudentDetails s = new StudentDetails();
-        s.setName("Kavin R");
-        when(students.findById(1L)).thenReturn(Optional.of(s));
-        when(extra.save(any())).thenAnswer(i -> i.getArgument(0));
-        when(staff.findByRole(Role.Office)).thenReturn(List.of(position("hostel_office", Role.Office, null, null)));
-        when(staff.findByUserName("hostel_office")).thenReturn(Optional.of(position("hostel_office", Role.Office, null, null)));
-
-        new ExtraSubmissionService(extra, students, notices, new StaffPositionService(staff, null)).requestExtraSubmission(1L, "Family function");
-
-        verify(bell).save(argThat(n -> n.getRecipientUsername().equals("hostel_office") && n.getMessage().contains("Kavin R")));
-        verify(staff, never()).findByRole(Role.ADMIN);
-        verify(phone, never()).deliverToStaff(any(), any(), any(), any(), any());
+        assertEquals(List.of("OFF"), service().staffPendingCounts().stream().map(ReductionFormService.StaffCount::userId).toList());
     }
 
     // The hours: 9, 12, 3 and 6.

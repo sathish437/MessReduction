@@ -1,7 +1,6 @@
 package com.hostel.MessReduction.Config;
 
 import com.hostel.MessReduction.Entity.SystemSettings;
-import com.hostel.MessReduction.Repo.ExtraSubmissionRequestRepo;
 import com.hostel.MessReduction.Repo.SystemSettingsRepo;
 import com.hostel.MessReduction.Service.ActivityLogService;
 import com.hostel.MessReduction.Service.ReductionFormService;
@@ -28,7 +27,6 @@ public class DailyResetScheduler {
 
     static final String LAST_DAY = "JOB_DAILY_LAST_DAY";
 
-    private final ExtraSubmissionRequestRepo extraSubmissionRequestRepo;
     private final ReductionFormService reductionFormService;
     private final ActivityLogService activityLogService;
     private final SystemSettingsRepo settings;
@@ -42,8 +40,7 @@ public class DailyResetScheduler {
             String last = settings.findById(LAST_DAY).map(SystemSettings::getSettingValue).orElse(null);
             if (today.toString().equals(last)) return;
             log.info("Daily jobs for {} (last finished: {})", today, last);
-            boolean done = run("extra submission requests", this::closeUndecidedExtraRequests);
-            done &= run("returned students' requests", reductionFormService::expireReductionForms);
+            boolean done = run("returned students' requests", reductionFormService::expireReductionForms);
             done &= run("archive", reductionFormService::cleanUpExpiredRequests);
             done &= run("history", activityLogService::expireLogs);
             // Recorded only when all are done: a restart in the middle runs them again.
@@ -51,13 +48,6 @@ public class DailyResetScheduler {
         } catch (Exception e) {
             log.error("Daily jobs could not run; they are tried again in ten minutes: {}", e.getMessage());
         }
-    }
-
-    /** An extra submission request counts only for the day it was sent. The counts themselves reset at the next request. */
-    void closeUndecidedExtraRequests() {
-        int closed = extraSubmissionRequestRepo.closeUndecidedBefore(DateTimeUtil.nowLocalDate().atStartOfDay(),
-                "System (expired at midnight, not decided on the day it was asked)", DateTimeUtil.nowLocalDateTime());
-        if (closed > 0) log.info("{} extra submission request(s) closed: not decided on their day", closed);
     }
 
     private static boolean run(String name, Runnable job) {

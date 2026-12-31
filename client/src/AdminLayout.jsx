@@ -41,8 +41,8 @@ const AdminLayout = () => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // Read-only: a history of each student's mess reductions. Students, positions, settings
-  // and extra requests are all managed in GCES Office.
+  // Read-only: a history of each student's mess reductions. Students, positions
+  // and settings are all managed in GCES Office.
   const menuItems = [
     { path: '/admin/students', icon: <MdPeople size={19} />, label: 'Student reductions' },
     { path: '/admin/profile', icon: <MdPerson size={19} />, label: 'Profile' }

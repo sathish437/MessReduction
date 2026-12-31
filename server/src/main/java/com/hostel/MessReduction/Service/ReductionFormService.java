@@ -85,13 +85,6 @@ public class ReductionFormService {
         this.centralIdentityService = centralIdentityService;
     }
 
-    private com.hostel.MessReduction.Repo.ExtraSubmissionRequestRepo extraRequests;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setExtraRequests(com.hostel.MessReduction.Repo.ExtraSubmissionRequestRepo extraRequests) {
-        this.extraRequests = extraRequests;
-    }
-
     private static final List<FormStatus> PENDING_STATUSES =
             List.of(FormStatus.PendingDeputyWarden, FormStatus.PendingWarden, FormStatus.PendingOffice);
 
@@ -211,8 +204,6 @@ public class ReductionFormService {
         response.put("serverDateTime", nowInIst.toString());
 
         response.put("dailySubmissionCount", studentDetails.getDailySubmissionCount());
-        response.put("extraSubmissionGranted", studentDetails.getExtraSubmissionGranted());
-        response.put("extraSubmissionUsed", studentDetails.getExtraSubmissionUsed());
         response.put("lastSubmissionDate", studentDetails.getLastSubmissionDate());
         
         java.util.List<com.hostel.MessReduction.DTO.ResDTO.ReductionFormResDTO> formDTOs = new java.util.ArrayList<>();
@@ -1439,15 +1430,13 @@ public class ReductionFormService {
         boolean reset = student.resetSubmissionCountIfNewDay();
 
         int totalCount = student.getDailySubmissionCount() != null ? student.getDailySubmissionCount() : 0;
-        int granted = student.getExtraSubmissionGranted() != null ? student.getExtraSubmissionGranted() : 0;
         int dailyLimit = getDailySubmissionLimit();
-        int maxAllowed = dailyLimit + granted;
 
-        if (totalCount >= maxAllowed) {
+        if (totalCount >= dailyLimit) {
             if (reset) {
                 studentDetailsRepo.save(student);
             }
-            throw new BadRequestException("You have reached the maximum limit of " + dailyLimit + " mess reduction requests.\n\nIf you need one more today, ask for an extra submission. The hostel office decides it.");
+            throw new BadRequestException("You have reached the maximum limit of " + dailyLimit + " mess reduction request" + (dailyLimit == 1 ? "" : "s") + " for today. You can send the next one tomorrow.");
         }
 
         student.setDailySubmissionCount(totalCount + 1);
@@ -1821,34 +1810,26 @@ public class ReductionFormService {
      * How many requests wait for each person now, from the responsibilities given in GCES
      * Office at this moment: someone added today is told before their first sign-in, someone
      * removed or replaced is not. One notice per person, even with several responsibilities;
-     * people with nothing waiting are left out. Extra submission requests are the hostel
-     * office's work; the administrator only views, so has no count.
+     * people with nothing waiting are left out. The administrator only views, so has no count.
      */
     public List<StaffCount> staffPendingCounts() {
         if (centralIdentityService == null || staffPositionService == null) return List.of();
         List<ReductionForm> pending = reductionFormRepo.findByCurrentStatusInAndIsActiveTrue(PENDING_STATUSES).stream()
                 .filter(f -> !isPastLeavingDay(f)).toList();
-        long extra = extraRequests == null ? 0 : extraRequests.countByStatusAndCreatedAtGreaterThanEqual(
-                com.hostel.MessReduction.Entity.RequestStatus.PENDING, com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate().atStartOfDay());
         List<StaffCount> result = new ArrayList<>();
-        if (pending.isEmpty() && extra == 0) return result;
+        if (pending.isEmpty()) return result;
         centralIdentityService.activeStaffAssignments().forEach((userId, assignments) -> {
             // A request may be covered by two of a person's responsibilities; the title counts it once.
             java.util.Set<ReductionForm> mine = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
             List<String> lines = new ArrayList<>();
-            long extraForMe = 0;
             for (StaffPositionService.Position p : staffPositionService.positionsFor(assignments)) {
                 List<ReductionForm> here = pending.stream().filter(f -> waitsFor(f, p.staff())).toList();
                 mine.addAll(here);
                 if (!here.isEmpty()) lines.add(waiting(here.size(), "mess reduction request") + " for you as " + p.label() + ".");
-                if (p.role() == Role.Office && extra > 0) {
-                    extraForMe = extra;
-                    lines.add(waiting(extra, "extra submission request") + " for the Hostel Office. Decide in GCES Office before midnight.");
-                }
             }
             if (lines.isEmpty()) return;
-            if (!mine.isEmpty()) lines.add("A request not approved by the end of its leaving day expires.");
-            long total = mine.size() + extraForMe;
+            lines.add("A request not approved by the end of its leaving day expires.");
+            int total = mine.size();
             result.add(new StaffCount(userId, total + (total == 1 ? " request pending" : " requests pending"), String.join("\n", lines)));
         });
         return result;

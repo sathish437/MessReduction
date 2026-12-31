@@ -75,7 +75,6 @@ public class RejectionLifecycleFlowTest {
         student.setGender(Gender.MALE);
         student.setCurrentYear(2);
         student.setDailySubmissionCount(1);
-        student.setExtraSubmissionGranted(0);
 
         warden2 = new StaffUsers();
         warden2.setUserId(10L);

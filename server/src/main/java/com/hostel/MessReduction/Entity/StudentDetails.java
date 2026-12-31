@@ -61,18 +61,8 @@ public class StudentDetails {
     @JsonManagedReference
     private List<ReductionForm> reductionForms;
 
-    @OneToMany(mappedBy = "studentDetails", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
-    @com.fasterxml.jackson.annotation.JsonIgnore
-    private List<ExtraSubmissionRequest> extraSubmissionRequests;
-
     @Column(columnDefinition = "integer default 0")
     private Integer dailySubmissionCount = 0;
-
-    @Column(columnDefinition = "integer default 0")
-    private Integer extraSubmissionGranted = 0;
-
-    @Column(columnDefinition = "integer default 0")
-    private Integer extraSubmissionUsed = 0;
 
     private LocalDate lastSubmissionDate;
     
@@ -83,14 +73,10 @@ public class StudentDetails {
     public boolean resetSubmissionCountIfNewDay() {
         boolean updated = false;
         if (this.dailySubmissionCount == null) { this.dailySubmissionCount = 0; updated = true; }
-        if (this.extraSubmissionGranted == null) { this.extraSubmissionGranted = 0; updated = true; }
-        if (this.extraSubmissionUsed == null) { this.extraSubmissionUsed = 0; updated = true; }
 
         LocalDate today = com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate();
         if (this.lastSubmissionDate == null || !this.lastSubmissionDate.equals(today)) {
             this.dailySubmissionCount = 0;
-            this.extraSubmissionGranted = 0;
-            this.extraSubmissionUsed = 0;
             this.lastSubmissionDate = today;
             updated = true;
         }

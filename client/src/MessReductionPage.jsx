@@ -7,7 +7,7 @@ import apiClient from "./api/apiClient";
 import { logoutStudent } from "./services/authService";
 import { useStudentTrackSse } from "./hooks/useStudentTrackSse";
 import { Dialog, Sheet } from "./ui/Dialog";
-import { Button, Card, EmptyState, Field, KeyValue, Notice, PageHeader, Skeleton, StatusPill } from "./ui/kit";
+import { Button, Card, EmptyState, KeyValue, Notice, PageHeader, Skeleton, StatusPill } from "./ui/kit";
 import MonthGroups from "./ui/MonthGroups";
 import StatusTimeline from "./ui/StatusTimeline";
 import RequestForm from "./student/RequestForm";
@@ -233,7 +233,6 @@ export default function MessReductionPage() {
   const [student, setStudent] = useState(null);
   const [forms, setForms] = useState([]);
   const [limits, setLimits] = useState(null);
-  const [extraRequests, setExtraRequests] = useState([]);
   const [tracking, setTracking] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -244,10 +243,6 @@ export default function MessReductionPage() {
   const [submitError, setSubmitError] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [confirm, setConfirm] = useState(null); // { kind: 'delete' | 'logout', formId }
-  const [extraOpen, setExtraOpen] = useState(false);
-  const [extraReason, setExtraReason] = useState("");
-  const [extraTouched, setExtraTouched] = useState(false);
-  const [requestingExtra, setRequestingExtra] = useState(false);
   const [detailsFor, setDetailsFor] = useState(null);
   const [toast, setToast] = useState(null);
   const notify = useCallback((message, type = "success", title) => setToast({ message, type, title }), []);
@@ -302,36 +297,6 @@ export default function MessReductionPage() {
     return () => window.removeEventListener("app-notification-refresh", onRefresh);
   }, [studentId, fetchStudent]);
 
-  const fetchExtra = useCallback(async () => {
-    if (!studentId) return;
-    try {
-      const res = await apiClient.get(`/api/student-form/extra-submission/${studentId}`);
-      if (Array.isArray(res.data)) setExtraRequests(res.data);
-    } catch {
-      /* keep the last known state */
-    }
-  }, [studentId]);
-
-  useEffect(() => {
-    if (!studentId) return undefined;
-    fetchExtra();
-    const id = setInterval(() => {
-      if (!document.hidden) fetchExtra();
-    }, 15000);
-    return () => clearInterval(id);
-  }, [studentId, fetchExtra]);
-
-  const todayExtra = useMemo(() => {
-    const today = new Date().toDateString();
-    return extraRequests
-      .filter((r) => r.createdAt && new Date(r.createdAt).toDateString() === today)
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
-  }, [extraRequests]);
-
-  useEffect(() => {
-    if (todayExtra?.status === "APPROVED" && studentId) fetchLimits(studentId);
-  }, [todayExtra?.status, studentId, fetchLimits]);
-
   // The current request is the newest one the student has not yet returned from.
   const current = useMemo(() => forms.find((f) => !isExpired(f)) || forms[0] || null, [forms]);
 
@@ -385,9 +350,9 @@ export default function MessReductionPage() {
   const inProgress = !!current && isPending(status);
   const approvedCurrent = !!current && isApproved(status);
   const nextEligible = approvedCurrent && current.arrivalDate && !isExpired(current) ? addDaysIso(current.arrivalDate, 1) : null;
-  const totalAllowed = limits?.totalAllowed ?? (todayExtra?.status === "APPROVED" ? 4 : 3);
+  const totalAllowed = limits?.totalAllowed ?? 0;
   const used = limits?.dailyCount ?? 0;
-  const limitReached = limits?.limitReached ?? used >= totalAllowed;
+  const limitReached = !!limits?.limitReached;
 
   /** Why a new request cannot be started right now, or null. */
   const hostelBlocked = student?.hostel?.blockedReason;
@@ -400,7 +365,7 @@ export default function MessReductionPage() {
       : nextEligible
         ? { title: "Your current reduction is still running", text: `You can submit your next request from ${formatDate(nextEligible)}.` }
         : limitReached
-          ? { title: "Daily submission limit reached", text: `You have used ${used} of ${totalAllowed} submissions today.` }
+          ? { title: "Daily submission limit reached", text: `You have used ${used} of ${totalAllowed} submissions today. You can send the next one tomorrow.` }
           : null;
 
   const startNew = () => {
@@ -464,25 +429,6 @@ export default function MessReductionPage() {
     }
   };
 
-  const requestExtra = async () => {
-    setExtraTouched(true);
-    if (!extraReason.trim()) return;
-    setRequestingExtra(true);
-    try {
-      await apiClient.post(`/api/student-form/extra-submission/${studentId}`, { reason: extraReason.trim() });
-      notify("The hostel office will decide today.", "success", "Extra submission requested");
-      setExtraOpen(false);
-      setExtraReason("");
-      fetchExtra();
-      fetchStudent(studentId);
-    } catch (err) {
-      notify(errorMessage(err, "The request could not be sent."), "error");
-      setExtraOpen(false);
-    } finally {
-      setRequestingExtra(false);
-    }
-  };
-
   const signOut = () => {
     setConfirm(null);
     try {
@@ -521,30 +467,6 @@ export default function MessReductionPage() {
           </>
         ) : (
           <Skeleton className="h-10 w-full" />
-        )}
-        {todayExtra ? (
-          <Notice
-            tone={todayExtra.status === "APPROVED" ? "success" : todayExtra.status === "REJECTED" ? "danger" : "warning"}
-            title={
-              todayExtra.status === "APPROVED"
-                ? "Extra submission granted"
-                : todayExtra.status === "REJECTED"
-                  ? "Extra submission declined"
-                  : "Extra submission requested"
-            }
-          >
-            {todayExtra.status === "APPROVED"
-              ? "The hostel office granted one more submission today."
-              : todayExtra.status === "REJECTED"
-                ? "The hostel office declined your request."
-                : "Waiting for the hostel office."}
-          </Notice>
-        ) : (
-          limitReached && (
-            <Button size="sm" onClick={() => setExtraOpen(true)} className="w-full">
-              Request an extra submission
-            </Button>
-          )
         )}
       </div>
     </Card>
@@ -669,13 +591,7 @@ export default function MessReductionPage() {
                   <EmptyState
                     icon={Clock3}
                     title={blocker.title}
-                    action={
-                      !hostelBlocked && limitReached && !inProgress && !nextEligible && !todayExtra ? (
-                        <Button onClick={() => setExtraOpen(true)}>Request an extra submission</Button>
-                      ) : (
-                        <Button onClick={() => setTab("home")}>Back to home</Button>
-                      )
-                    }
+                    action={<Button onClick={() => setTab("home")}>Back to home</Button>}
                   >
                     {blocker.text}
                   </EmptyState>
@@ -764,39 +680,6 @@ export default function MessReductionPage() {
         onConfirm={signOut}
         onClose={() => setConfirm(null)}
       />
-
-      <Dialog
-        open={extraOpen}
-        onClose={() => !requestingExtra && setExtraOpen(false)}
-        dismissible={!requestingExtra}
-        title="Request an extra submission"
-        description="The hostel office can allow one more submission today."
-        icon={FilePlus2}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setExtraOpen(false)} disabled={requestingExtra}>
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={requestExtra} loading={requestingExtra}>
-              Send request
-            </Button>
-          </>
-        }
-      >
-        <Field label="Why do you need another submission?" required error={extraTouched && !extraReason.trim() ? "Enter a reason." : null}>
-          {(p) => (
-            <textarea
-              {...p}
-              data-autofocus
-              rows={3}
-              maxLength={300}
-              value={extraReason}
-              onChange={(e) => setExtraReason(e.target.value)}
-              className="w-full resize-y"
-            />
-          )}
-        </Field>
-      </Dialog>
     </AppLayout>
   );
 }

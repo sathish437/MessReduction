@@ -75,7 +75,6 @@ public class ConcurrentSubmissionRaceFlowTest {
         student.setStudentId(101L);
         student.setName("Concurrent Student");
         student.setDailySubmissionCount(0);
-        student.setExtraSubmissionGranted(0);
         student.setGender(Gender.MALE);
         student.setEmailId("concurrent@example.com");
         student.setLastSubmissionDate(LocalDate.now());

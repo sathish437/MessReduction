@@ -9,7 +9,6 @@ import com.hostel.MessReduction.Entity.StudentDetails;
 import com.hostel.MessReduction.security.CustomUserDetails;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import com.hostel.MessReduction.Service.ExtraSubmissionService;
 import com.hostel.MessReduction.Service.ReductionFormService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -42,9 +41,6 @@ class ReductionFormControllerTest {
 
     @Mock
     private ReductionFormService reductionFormService;
-
-    @Mock
-    private ExtraSubmissionService extraSubmissionService;
 
     @Mock
     private com.hostel.MessReduction.Service.HostelPlacementService hostelPlacementService;

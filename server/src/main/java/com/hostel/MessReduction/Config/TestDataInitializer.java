@@ -149,8 +149,6 @@ public class TestDataInitializer implements CommandLineRunner {
             student.setPhoneNo(phoneNo);
             student.setCurrentYear(year);
             student.setDailySubmissionCount(0);
-            student.setExtraSubmissionGranted(0);
-            student.setExtraSubmissionUsed(0);
 
             newStudents.add(student);
         }

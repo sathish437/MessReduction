@@ -6,7 +6,6 @@ import com.hostel.MessReduction.DTO.ResDTO.ReductionFormResDTO;
 import com.hostel.MessReduction.DTO.ResDTO.RequestTrackingResDTO;
 import com.hostel.MessReduction.Entity.StudentDetails;
 import com.hostel.MessReduction.Service.ReductionFormService;
-import com.hostel.MessReduction.Service.ExtraSubmissionService;
 import com.hostel.MessReduction.Service.HostelPlacementService;
 import com.hostel.MessReduction.security.CustomUserDetails;
 import com.hostel.MessReduction.CustomException.BadRequestException;
@@ -27,13 +26,11 @@ import java.util.List;
 public class ReductionFormController {
     private static final Logger logger = LoggerFactory.getLogger(ReductionFormController.class);
     private final ReductionFormService reductionFormService;
-    private final ExtraSubmissionService extraSubmissionService;
     private final HostelPlacementService hostelPlacementService;
 
-    public ReductionFormController(ReductionFormService reductionFormService, ExtraSubmissionService extraSubmissionService,
+    public ReductionFormController(ReductionFormService reductionFormService,
                                    HostelPlacementService hostelPlacementService) {
         this.reductionFormService = reductionFormService;
-        this.extraSubmissionService = extraSubmissionService;
         this.hostelPlacementService = hostelPlacementService;
     }
 
@@ -180,21 +177,13 @@ public class ReductionFormController {
         try {
             StudentDetails student = reductionFormService.getStudentDetails(studentId);
             int count = student.getDailySubmissionCount() != null ? student.getDailySubmissionCount() : 0;
-            int granted = student.getExtraSubmissionGranted() != null ? student.getExtraSubmissionGranted() : 0;
-            int used = student.getExtraSubmissionUsed() != null ? student.getExtraSubmissionUsed() : 0;
-
             int dailyLimit = reductionFormService.getDailySubmissionLimit();
-            int totalAllowed = dailyLimit + granted;
-            int extraRemaining = Math.max(0, totalAllowed - count);
-            boolean limitReached = count >= totalAllowed;
+            boolean limitReached = count >= dailyLimit;
 
             return ResponseEntity.ok(java.util.Map.of(
                 "dailyCount", count,
-                "extraRemaining", extraRemaining,
-                "extraSubmissionGranted", granted,
-                "extraSubmissionUsed", used,
                 "dailySubmissionLimit", dailyLimit,
-                "totalAllowed", totalAllowed,
+                "totalAllowed", dailyLimit,
                 "limitReached", limitReached
             ));
         } catch (com.hostel.MessReduction.CustomException.StudentNotFoundException e) {
@@ -206,22 +195,4 @@ public class ReductionFormController {
         }
     }
     
-    @PostMapping("/extra-submission/{studentId}")
-    public ResponseEntity<?> requestExtraSubmission(
-            @PathVariable Long studentId,
-            @RequestBody java.util.Map<String, String> payload,
-            Authentication authentication) {
-        validateStudentAccess(studentId, authentication);
-        String reason = payload.get("reason");
-        if (reason == null || reason.trim().isEmpty()) {
-            return ResponseEntity.badRequest().body((java.util.Map) java.util.Map.of("message", "Reason is required", "statusCode", 400));
-        }
-        return ResponseEntity.ok(extraSubmissionService.requestExtraSubmission(studentId, reason));
-    }
-
-    @GetMapping("/extra-submission/{studentId}")
-    public ResponseEntity<?> getExtraSubmissionRequests(@PathVariable Long studentId, Authentication authentication) {
-        validateStudentAccess(studentId, authentication);
-        return ResponseEntity.ok(extraSubmissionService.getRequestsByStudent(studentId));
-    }
 }

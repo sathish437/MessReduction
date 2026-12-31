@@ -77,7 +77,6 @@ public class FormSubmissionBoundaryFlowTest {
         student.setGender(Gender.MALE);
         student.setCurrentYear(2);
         student.setDailySubmissionCount(0);
-        student.setExtraSubmissionGranted(0);
         student.setLastSubmissionDate(LocalDate.now());
 
         deputyWarden = new StaffUsers();
@@ -142,23 +141,8 @@ public class FormSubmissionBoundaryFlowTest {
         BadRequestException ex = assertThrows(BadRequestException.class, () ->
                 reductionFormService.formSubmit(req4, 101L)
         );
-        assertTrue(ex.getMessage().contains("maximum limit of 3"));
-    }
-
-    @Test
-    @DisplayName("WF-BND-03 & WF-HAPPY-10: 4th Submission succeeds when admin grants 1 extra submission")
-    void testDailySubmissionLimit_ExtraGrantedAllowsFourth() {
-        student.setDailySubmissionCount(3);
-        student.setExtraSubmissionGranted(1); // 3 + 1 = 4 allowed
-
-        when(reductionFormRepo.findByStudentDetailsStudentIdAndIsActiveTrue(101L))
-                .thenReturn(Collections.emptyList());
-
-        ReductionFormReqDTO req4 = createValidReq(1, 6);
-        ReductionFormResDTO res4 = reductionFormService.formSubmit(req4, 101L);
-
-        assertNotNull(res4);
-        assertEquals(4, student.getDailySubmissionCount());
+        assertEquals("You have reached the maximum limit of 3 mess reduction requests for today. You can send the next one tomorrow.", ex.getMessage());
+        assertEquals(3, student.getDailySubmissionCount());
     }
 
     @Test

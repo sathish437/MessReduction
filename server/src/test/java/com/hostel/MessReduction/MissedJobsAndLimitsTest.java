@@ -46,7 +46,6 @@ class MissedJobsAndLimitsTest {
     @Autowired private StudentDetailsRepo students;
     @Autowired private AppNotificationRepository bell;
     @Autowired private ActivityLogRepository logs;
-    @Autowired private ExtraSubmissionRequestRepo extra;
     @Autowired private SystemSettingsRepo settings;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private WebApplicationContext web;
@@ -65,7 +64,6 @@ class MissedJobsAndLimitsTest {
         logs.deleteAll();
         history.deleteAll();
         forms.deleteAll();
-        extra.deleteAll();
         bell.deleteAll();
         students.deleteAll();
         settings.deleteById("JOB_DAILY_LAST_DAY");
@@ -145,39 +143,20 @@ class MissedJobsAndLimitsTest {
         return jdbc.queryForObject("SELECT character_maximum_length FROM information_schema.columns WHERE table_name = ? AND column_name = ?", Long.class, table, column);
     }
 
-    private ExtraSubmissionRequest extraRequest(StudentDetails s, RequestStatus status, int daysAgo) {
-        ExtraSubmissionRequest e = new ExtraSubmissionRequest();
-        e.setStudentDetails(s);
-        e.setReason("One more");
-        e.setStatus(status);
-        e = extra.save(e);
-        jdbc.update("UPDATE mr_extra_submission_request SET created_at = ? WHERE id = ?", DateTimeUtil.nowLocalDateTime().minusDays(daysAgo), e.getId());
-        return e;
-    }
-
-    private RequestStatus statusOf(ExtraSubmissionRequest e) {
-        return extra.findById(e.getId()).orElseThrow().getStatus();
-    }
-
     @Test
     void afterSeveralDaysOffTheMidnightJobsCatchUpOnceADay() {
-        StudentDetails s = student(1);
-        ExtraSubmissionRequest old = extraRequest(s, RequestStatus.PENDING, 4), yesterday = extraRequest(s, RequestStatus.PENDING, 1);
-        ExtraSubmissionRequest today = extraRequest(s, RequestStatus.PENDING, 0), approved = extraRequest(s, RequestStatus.APPROVED, 4);
-        String day = DateTimeUtil.nowLocalDate().toString();
         settings.save(new SystemSettings("JOB_DAILY_LAST_DAY", DateTimeUtil.nowLocalDate().minusDays(4).toString()));
+        ReductionFormService work = mock(ReductionFormService.class);
+        ActivityLogService log = mock(ActivityLogService.class);
+        DailyResetScheduler jobs = new DailyResetScheduler(work, log, settings);
 
-        daily.runIfDue();
+        jobs.runIfDue();
+        jobs.runIfDue(); // the same day again: nothing more
 
-        assertEquals(List.of(RequestStatus.REJECTED, RequestStatus.REJECTED, RequestStatus.PENDING, RequestStatus.APPROVED),
-                List.of(statusOf(old), statusOf(yesterday), statusOf(today), statusOf(approved)));
-        assertEquals(day, settings.findById("JOB_DAILY_LAST_DAY").orElseThrow().getSettingValue());
-        LocalDateTime decidedAt = extra.findById(old.getId()).orElseThrow().getApprovedAt();
-
-        settings.deleteById("JOB_DAILY_LAST_DAY"); // stopped before the day was recorded: runs again
-        daily.runIfDue();
-        assertEquals(decidedAt, extra.findById(old.getId()).orElseThrow().getApprovedAt());
-        assertEquals(RequestStatus.PENDING, statusOf(today));
+        org.mockito.Mockito.verify(work).expireReductionForms();
+        org.mockito.Mockito.verify(work).cleanUpExpiredRequests();
+        org.mockito.Mockito.verify(log).expireLogs();
+        assertEquals(DateTimeUtil.nowLocalDate().toString(), settings.findById("JOB_DAILY_LAST_DAY").orElseThrow().getSettingValue());
     }
 
     @Test
@@ -185,7 +164,7 @@ class MissedJobsAndLimitsTest {
         ReductionFormService failing = mock(ReductionFormService.class);
         org.mockito.Mockito.doThrow(new IllegalStateException("database busy")).doNothing().when(failing).expireReductionForms();
         ActivityLogService log = mock(ActivityLogService.class);
-        DailyResetScheduler jobs = new DailyResetScheduler(extra, failing, log, settings);
+        DailyResetScheduler jobs = new DailyResetScheduler(failing, log, settings);
         settings.deleteById("JOB_DAILY_LAST_DAY");
 
         jobs.runIfDue();

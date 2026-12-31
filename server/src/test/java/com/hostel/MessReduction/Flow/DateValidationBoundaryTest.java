@@ -77,7 +77,6 @@ public class DateValidationBoundaryTest {
         student.setGender(Gender.MALE);
         student.setCurrentYear(2);
         student.setDailySubmissionCount(0);
-        student.setExtraSubmissionGranted(0);
 
         deputyWarden = new StaffUsers();
         deputyWarden.setUserId(2L);

@@ -15,8 +15,9 @@ import {
 } from "react-icons/fi";
 import apiClient from "./api/apiClient";
 import { getActiveDepartments } from "./api/departmentService";
-import { Segmented } from "./ui/kit";
-import { RECENT_MONTHS, groupByMonth, monthLabel, monthRange } from "./lib/months";
+import { Badge, Segmented } from "./ui/kit";
+import MonthFilter from "./ui/MonthFilter";
+import { currentMonth, filterRange, groupByMonth, monthLabel } from "./lib/months";
 
 export default function ActivityLogModal({ 
     isOpen, 
@@ -40,8 +41,9 @@ export default function ActivityLogModal({
     const [debouncedSearch, setDebouncedSearch] = useState("");
     const [selectedDept, setSelectedDept] = useState("");
     const [selectedYear, setSelectedYear] = useState("");
-    const [fromDate, setFromDate] = useState("");
-    const [toDate, setToDate] = useState("");
+    const [month, setMonth] = useState(currentMonth);
+    const [firstYear, setFirstYear] = useState(null);
+    const { from: fromDate, to: toDate } = filterRange(month);
     const [departments, setDepartments] = useState([]);
 
     // Close page size drop-up when clicking outside
@@ -79,6 +81,7 @@ export default function ActivityLogModal({
             }
         };
         loadDepts();
+        apiClient.get("/api/logs/role/first-year").then((res) => setFirstYear(res.data.year)).catch(() => {});
     }, [isOpen]);
 
     // Debounce search input
@@ -172,26 +175,19 @@ export default function ActivityLogModal({
         return () => clearInterval(interval);
     }, [isOpen, fetchLogs]);
 
-    // A month sets both dates; the dates can still be changed to any other period.
-    const selectedMonth = RECENT_MONTHS.find((m) => monthRange(m).from === fromDate && monthRange(m).to === toDate) || "";
-    const chooseMonth = (m) => {
-        setFromDate(m ? monthRange(m).from : "");
-        setToDate(m ? monthRange(m).to : "");
-    };
-
     // Reset all filters
     const handleClearFilters = () => {
         setSearchTerm("");
         setDebouncedSearch("");
         setSelectedDept("");
         setSelectedYear("");
-        setFromDate("");
-        setToDate("");
+        setMonth(currentMonth());
         setPage(0);
     };
 
+    const isThisMonth = month.year === currentMonth().year && month.month === currentMonth().month;
     const hasActiveFilters = Boolean(
-        searchTerm || selectedDept || (isWardenOrOffice && selectedYear) || fromDate || toDate
+        searchTerm || selectedDept || (isWardenOrOffice && selectedYear) || !isThisMonth
     );
 
     return (
@@ -211,7 +207,7 @@ export default function ActivityLogModal({
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.96, y: 12 }}
                         transition={{ duration: 0.2 }}
-                        className="relative flex h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-[var(--radius-lg)] p-3 sm:h-auto sm:max-h-[90vh] sm:p-5"
+                        className="relative flex h-[96%] w-full max-w-5xl flex-col overflow-hidden rounded-[var(--radius-lg)] p-3 sm:h-auto sm:max-h-[95%] sm:p-5"
                         style={{ background: 'var(--theme-card)', border: '1px solid var(--theme-border)', boxShadow: 'var(--shadow-modal)' }}
                     >
                         {/* Header (fixed at top) */}
@@ -225,7 +221,7 @@ export default function ActivityLogModal({
                                         History
                                     </h3>
                                     <p className="text-[10px] sm:text-xs text-[var(--theme-text-secondary)]">
-                                        Requests decided at your stage, month by month
+                                        Requests decided at your stage. Choose the month and year.
                                     </p>
                                 </div>
                             </div>
@@ -268,31 +264,18 @@ export default function ActivityLogModal({
                             </div>
 
                             {/* Dropdowns and Date Filters */}
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 sm:gap-2.5 items-end">
-                                <div>
-                                    <label htmlFor="month-filter" className="block text-[9px] sm:text-[10px] uppercase tracking-wider text-[var(--theme-text-faint)] font-semibold mb-0.5 sm:mb-1">
-                                        Month
-                                    </label>
-                                    <select
-                                        id="month-filter"
-                                        value={selectedMonth}
-                                        onChange={(e) => chooseMonth(e.target.value)}
-                                        className="w-full bg-[var(--theme-card-muted)] border border-[var(--theme-border)] rounded-lg sm:rounded-xl px-2 py-1.5 text-[11px] sm:text-xs text-[var(--theme-text-primary)] focus:outline-none focus:border-[var(--theme-btn-primary)] transition-all cursor-pointer"
-                                    >
-                                        <option value="">All months</option>
-                                        {RECENT_MONTHS.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
-                                    </select>
-                                </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 items-end">
+                                <MonthFilter value={month} onChange={setMonth} firstYear={firstYear} className="col-span-2" />
                                 {/* Department Filter (Short Name / Code) */}
                                 <div>
-                                    <label htmlFor="dept-filter" className="block text-[9px] sm:text-[10px] uppercase tracking-wider text-[var(--theme-text-faint)] font-semibold mb-0.5 sm:mb-1">
+                                    <label htmlFor="dept-filter" className="mb-1 block text-[12px] font-medium text-[var(--theme-text-secondary)]">
                                         Department
                                     </label>
                                     <select
                                         id="dept-filter"
                                         value={selectedDept}
                                         onChange={(e) => setSelectedDept(e.target.value)}
-                                        className="w-full bg-[var(--theme-card-muted)] border border-[var(--theme-border)] rounded-lg sm:rounded-xl px-2 py-1.5 text-[11px] sm:text-xs text-[var(--theme-text-primary)] focus:outline-none focus:border-[var(--theme-btn-primary)] transition-all cursor-pointer"
+                                        className="!h-10 w-full min-w-0 !text-[16px] sm:!text-[13px]"
                                     >
                                         <option value="" className="bg-[var(--theme-card)] text-[var(--theme-text-primary)]">All Depts</option>
                                         {departments.map((dept) => {
@@ -309,14 +292,14 @@ export default function ActivityLogModal({
                                 {/* Year Filter (WARDEN & OFFICE ONLY) */}
                                 {isWardenOrOffice && (
                                     <div>
-                                        <label htmlFor="year-filter" className="block text-[9px] sm:text-[10px] uppercase tracking-wider text-[var(--theme-text-faint)] font-semibold mb-0.5 sm:mb-1">
-                                            Year
+                                        <label htmlFor="year-filter" className="mb-1 block text-[12px] font-medium text-[var(--theme-text-secondary)]">
+                                            Student year
                                         </label>
                                         <select
                                             id="year-filter"
                                             value={selectedYear}
                                             onChange={(e) => setSelectedYear(e.target.value)}
-                                            className="w-full bg-[var(--theme-card-muted)] border border-[var(--theme-border)] rounded-lg sm:rounded-xl px-2 py-1.5 text-[11px] sm:text-xs text-[var(--theme-text-primary)] focus:outline-none focus:border-[var(--theme-btn-primary)] transition-all cursor-pointer"
+                                            className="!h-10 w-full min-w-0 !text-[16px] sm:!text-[13px]"
                                         >
                                             <option value="" className="bg-[var(--theme-card)] text-[var(--theme-text-primary)]">All Years</option>
                                             <option value="1" className="bg-[var(--theme-card)] text-[var(--theme-text-primary)]">1st Year</option>
@@ -327,40 +310,12 @@ export default function ActivityLogModal({
                                     </div>
                                 )}
 
-                                {/* From Date */}
-                                <div>
-                                    <label htmlFor="from-date-filter" className="block text-[9px] sm:text-[10px] uppercase tracking-wider text-[var(--theme-text-faint)] font-semibold mb-0.5 sm:mb-1">
-                                        From Date
-                                    </label>
-                                    <input
-                                        id="from-date-filter"
-                                        type="date"
-                                        value={fromDate}
-                                        onChange={(e) => setFromDate(e.target.value)}
-                                        className="w-full bg-[var(--theme-card-muted)] border border-[var(--theme-border)] rounded-lg sm:rounded-xl px-1.5 sm:px-2.5 py-1 text-[11px] sm:text-xs text-[var(--theme-text-primary)] focus:outline-none focus:border-[var(--theme-btn-primary)] transition-all"
-                                    />
-                                </div>
-
-                                {/* To Date */}
-                                <div>
-                                    <label htmlFor="to-date-filter" className="block text-[9px] sm:text-[10px] uppercase tracking-wider text-[var(--theme-text-faint)] font-semibold mb-0.5 sm:mb-1">
-                                        To Date
-                                    </label>
-                                    <input
-                                        id="to-date-filter"
-                                        type="date"
-                                        value={toDate}
-                                        onChange={(e) => setToDate(e.target.value)}
-                                        className="w-full bg-[var(--theme-card-muted)] border border-[var(--theme-border)] rounded-lg sm:rounded-xl px-1.5 sm:px-2.5 py-1 text-[11px] sm:text-xs text-[var(--theme-text-primary)] focus:outline-none focus:border-[var(--theme-btn-primary)] transition-all"
-                                    />
-                                </div>
-
                                 {/* Clear Filters Button */}
                                 <div className={`flex items-end ${isWardenOrOffice ? "col-span-2 sm:col-span-1" : "col-span-2 sm:col-span-1"}`}>
                                     <button
                                         onClick={handleClearFilters}
                                         disabled={!hasActiveFilters}
-                                        className={`w-full flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold transition-all ${
+                                        className={`flex h-10 w-full items-center justify-center gap-1 px-2.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold transition-all ${
                                             hasActiveFilters
                                                 ? "bg-[var(--theme-bg-soft)] text-[var(--theme-text-primary)] hover:bg-[var(--theme-bg-soft)] cursor-pointer"
                                                 : "bg-[var(--theme-card-muted)] text-[var(--theme-text-faint)] border border-[var(--theme-border)] cursor-not-allowed"
@@ -368,7 +323,7 @@ export default function ActivityLogModal({
                                         title="Reset all filters"
                                     >
                                         <FiRotateCcw size={12} />
-                                        Clear {hasActiveFilters && `(${[searchTerm, selectedDept, isWardenOrOffice && selectedYear, fromDate, toDate].filter(Boolean).length})`}
+                                        Clear {hasActiveFilters && `(${[searchTerm, selectedDept, isWardenOrOffice && selectedYear, !isThisMonth].filter(Boolean).length})`}
                                     </button>
                                 </div>
                             </div>
@@ -393,7 +348,7 @@ export default function ActivityLogModal({
                                                 <FiClock size={22} className={t.text} />
                                             </div>
                                             <p className="font-semibold text-xs sm:text-sm text-[var(--theme-text-secondary)]">
-                                                {hasActiveFilters ? "No logs match the selected filters." : "No logs found"}
+                                                {`No ${String(actionType).toLowerCase()} requests in ${month.month ? monthLabel(`${month.year}-${month.month}`) : month.year}${searchTerm || selectedDept || selectedYear ? " match the filters" : ""}.`}
                                             </p>
                                             {hasActiveFilters && (
                                                 <button
@@ -409,14 +364,8 @@ export default function ActivityLogModal({
 
                                 const months = groupByMonth(logs, (log) => log.timestamp);
                                 const when = (log) => log.timestamp ? new Date(log.timestamp).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : '—';
-                                const status = (log) => log.auto ? (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-amber-500/10 text-amber-600 border border-amber-500/30">
-                                        Auto-approved
-                                    </span>
-                                ) : (
-                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase ${t.bg} ${t.text} ${t.border} border`}>
-                                        {log.action || "—"}
-                                    </span>
+                                const status = (log) => (
+                                    <Badge tone={log.action === "Rejected" ? "danger" : "success"}>{log.auto ? "Auto-approved" : log.action || "—"}</Badge>
                                 );
 
                                 return (

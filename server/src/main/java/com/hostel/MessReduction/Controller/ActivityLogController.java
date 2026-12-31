@@ -1,11 +1,9 @@
 package com.hostel.MessReduction.Controller;
 
 import com.hostel.MessReduction.CustomException.BadRequestException;
-import com.hostel.MessReduction.DTO.ReqDTO.ActivityLogRequest;
 import com.hostel.MessReduction.DTO.ResDTO.ActivityLogResponse;
 import com.hostel.MessReduction.Entity.Role;
 import com.hostel.MessReduction.Service.ActivityLogService;
-import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -23,24 +21,26 @@ public class ActivityLogController {
         this.activityLogService = activityLogService;
     }
 
+    /** Retired: the server writes the history itself with each decision; nobody types student details into it. */
     @PostMapping
     @PreAuthorize("hasAnyRole('Warden','DeputyWarden','Office')")
-    public ResponseEntity<ActivityLogResponse> createLog(
-            @Valid @RequestBody ActivityLogRequest request,
-            Authentication authentication) {
-        Role authenticatedRole = resolveAuthenticatedRole(authentication);
-        if (authenticatedRole != request.getStaffRole()) {
-            throw new BadRequestException("Staff can only create logs for their own role");
-        }
-        request.setStaffName(authentication.getName());
-        request.setStaffRole(authenticatedRole);
-        return ResponseEntity.ok(activityLogService.createLog(request));
+    public ResponseEntity<java.util.Map<String, Object>> createLog() {
+        return ResponseEntity.status(org.springframework.http.HttpStatus.GONE).body(java.util.Map.of(
+                "success", false,
+                "message", "The history is written by itself when a request is approved or rejected."));
     }
 
     @GetMapping("/my-logs")
     @PreAuthorize("hasAnyRole('Warden','DeputyWarden','Office')")
     public ResponseEntity<List<ActivityLogResponse>> getMyLogs(Authentication authentication) {
         return ResponseEntity.ok(activityLogService.findActiveLogsByStaffName(authentication.getName()));
+    }
+
+    /** Where the year list of the history starts. */
+    @GetMapping("/role/first-year")
+    @PreAuthorize("hasAnyRole('Warden','DeputyWarden','Office')")
+    public ResponseEntity<java.util.Map<String, Integer>> firstYear(Authentication authentication) {
+        return ResponseEntity.ok(java.util.Map.of("year", activityLogService.firstYear(resolveAuthenticatedRole(authentication))));
     }
 
     @GetMapping("/role")

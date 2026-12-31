@@ -53,6 +53,7 @@ function CurrentRequest({ form, tracking, onTrack, onEdit, onNew, onDelete, busy
   const meta = statusMeta(status);
   const rejected = isRejected(status);
   const approved = isApproved(status);
+  const expired = status === "Expired";
   const rejectedBy = rejected ? stageLabel(rejectedStageOf({ ...form, currentStatus: status, rejectedBy: tracking?.rejectedBy })) : null;
   const reason = tracking?.rejectionReason || form.rejectReason;
   const rejector = tracking?.rejectedByName || form.decisions?.findLast((d) => d.action === "Rejected")?.by;
@@ -61,13 +62,15 @@ function CurrentRequest({ form, tracking, onTrack, onEdit, onNew, onDelete, busy
     ? "Your mess reduction is approved"
     : rejected
       ? `Rejected by the ${rejectedBy.toLowerCase()}`
+      : expired
+      ? "Expired"
       : status === "PendingOffice"
         ? form.officeVerified
           ? "Verified at the hostel office"
           : "Visit the hostel office"
         : `With the ${meta.short.toLowerCase()} for review`;
   const Icon = approved ? CheckCircle2 : rejected ? XCircle : Clock3;
-  const tone = approved ? "success" : rejected ? "danger" : "warning";
+  const tone = approved ? "success" : rejected ? "danger" : expired ? "info" : "warning";
 
   return (
     <section className="panel overflow-hidden" aria-labelledby="current-request-title">
@@ -101,7 +104,14 @@ function CurrentRequest({ form, tracking, onTrack, onEdit, onNew, onDelete, busy
       {rejected && (
         <div className="px-5 pb-1 sm:px-6">
           <Notice tone="danger" icon={CircleAlert} title={rejector ? `Reason given by ${rejector}` : `Reason from the ${rejectedBy.toLowerCase()}`}>
-            {reason || "No reason was recorded."}
+            <span className="whitespace-pre-line break-words">{reason || "No reason was recorded."}</span>
+          </Notice>
+        </div>
+      )}
+      {expired && (
+        <div className="px-5 pb-1 sm:px-6">
+          <Notice tone="info" icon={Info}>
+            This request was not approved by the end of your leaving day ({formatDate(form.leaveDate)}), so it closed by itself. Your mess bill is not reduced for these days. You can send a new request.
           </Notice>
         </div>
       )}
@@ -136,10 +146,15 @@ function CurrentRequest({ form, tracking, onTrack, onEdit, onNew, onDelete, busy
               </Button>
             </>
           )}
+          {expired && (
+            <Button variant="primary" icon={Plus} onClick={onNew} disabled={busy}>
+              Start a new request
+            </Button>
+          )}
           <Button variant="ghost" iconRight={ArrowRight} onClick={onTrack}>
             View details
           </Button>
-          {!approved && (
+          {!approved && !expired && (
             <Button variant="danger-outline" icon={Trash2} onClick={onDelete} loading={busy}>
               Delete request
             </Button>
@@ -183,7 +198,7 @@ function RequestDetails({ form, studentId, open, onClose }) {
           </div>
           {isRejected(status) && (
             <Notice tone="danger" title="Reason for rejection">
-              {reason || "No reason was recorded."}
+              <span className="whitespace-pre-line break-words">{reason || "No reason was recorded."}</span>
             </Notice>
           )}
           <div>
@@ -455,7 +470,7 @@ export default function MessReductionPage() {
     setRequestingExtra(true);
     try {
       await apiClient.post(`/api/student-form/extra-submission/${studentId}`, { reason: extraReason.trim() });
-      notify("The administrator will review your request.", "success", "Extra submission requested");
+      notify("The hostel office will decide today.", "success", "Extra submission requested");
       setExtraOpen(false);
       setExtraReason("");
       fetchExtra();
@@ -519,10 +534,10 @@ export default function MessReductionPage() {
             }
           >
             {todayExtra.status === "APPROVED"
-              ? "The administrator granted one more submission today."
+              ? "The hostel office granted one more submission today."
               : todayExtra.status === "REJECTED"
-                ? "The administrator declined your request."
-                : "Waiting for the administrator."}
+                ? "The hostel office declined your request."
+                : "Waiting for the hostel office."}
           </Notice>
         ) : (
           limitReached && (
@@ -755,7 +770,7 @@ export default function MessReductionPage() {
         onClose={() => !requestingExtra && setExtraOpen(false)}
         dismissible={!requestingExtra}
         title="Request an extra submission"
-        description="The administrator can allow one more submission today."
+        description="The hostel office can allow one more submission today."
         icon={FilePlus2}
         footer={
           <>

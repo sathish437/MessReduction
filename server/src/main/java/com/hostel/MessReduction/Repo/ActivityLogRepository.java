@@ -14,6 +14,9 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import com.hostel.MessReduction.Entity.Role;
 
 public interface ActivityLogRepository extends JpaRepository<ActivityLog, Long>, JpaSpecificationExecutor<ActivityLog> {
+    @Query("SELECT MIN(a.timestamp) FROM ActivityLog a WHERE a.staffRole = :role")
+    java.time.LocalDateTime firstTimestamp(@Param("role") Role role);
+
     List<ActivityLog> findByStaffNameAndIsActiveTrue(String staffName);
     List<ActivityLog> findByIsActiveTrueAndArrivalDateBefore(LocalDate date);
     Page<ActivityLog> findByStaffRoleAndActionAndIsActiveTrueOrderByTimestampDesc(Role staffRole, String action, Pageable pageable);

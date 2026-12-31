@@ -54,16 +54,16 @@ class ActorNamesTest {
     @Test
     @DisplayName("The person is shown with the role of the position, without the staff ID or the key")
     void personWithRole() {
-        assertEquals("A. Kumar, 4th year Deputy Warden, Boys hostel", names.text("queue_a (A. Kumar, STF012)"));
-        assertEquals("Dr. S. Devi, M.E., Warden, all years", names.text("queue_b (Dr. S. Devi, M.E., STF013)"));
+        assertEquals("A. Kumar, Deputy Warden for Final Year Boys", names.text("queue_a (A. Kumar, STF012)"));
+        assertEquals("Dr. S. Devi, M.E., Warden for All Years", names.text("queue_b (Dr. S. Devi, M.E., STF013)"));
         assertEquals("STF014, Hostel Office", names.text("queue_c (STF014)"));
-        assertEquals("A. Kumar, 4th year Deputy Warden, Boys hostel",
+        assertEquals("A. Kumar, Deputy Warden for Final Year Boys",
                 names.text("SYSTEM (Auto Accept set by queue_a (A. Kumar, STF012))"));
         // Cut at 255 characters when stored.
-        assertEquals("A. Kumar, 4th year Deputy Warden, Boys hostel",
+        assertEquals("A. Kumar, Deputy Warden for Final Year Boys",
                 names.text("SYSTEM (Auto Accept set by queue_a (A. Kumar, STF"));
         assertEquals("A. Kumar", names.text("removed_position (A. Kumar, STF012)"));
-        assertEquals("4th year Deputy Warden, Boys hostel", names.text("queue_a"));
+        assertEquals("Deputy Warden for Final Year Boys", names.text("queue_a"));
         assertEquals("student", names.text("student"));
         assertNull(names.text(null));
         assertNull(names.text("SYSTEM (Auto Accept)"));
@@ -86,8 +86,8 @@ class ActorNamesTest {
         var list = names.decisions(f, true);
         assertEquals(List.of("Rejected", "Approved", "Approved", "Approved"), list.stream().map(d -> d.action()).toList());
         assertEquals("Wrong dates", list.get(0).reason());
-        assertEquals("4th year Deputy Warden, Boys hostel", list.get(1).by()); // nobody recorded: the position
-        assertEquals("B. Rani, Warden, all years", list.get(2).by());
+        assertEquals("Deputy Warden for Final Year Boys", list.get(1).by()); // nobody recorded: the position
+        assertEquals("B. Rani, Warden for All Years", list.get(2).by());
         assertEquals(Boolean.TRUE, list.get(2).auto());
         assertNull(list.get(3).auto());
         assertTrue(names.decisions(f, false).stream().allMatch(d -> d.auto() == null));
@@ -107,8 +107,8 @@ class ActorNamesTest {
         var dto = names.addTo(new ReductionFormResDTO(), f, true);
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(ExcelReportHelper.generateExcelReport(List.of(dto))))) {
             var row = book.getSheetAt(0).getRow(1);
-            assertEquals("A. Kumar, 4th year Deputy Warden, Boys hostel", row.getCell(9).getStringCellValue());
-            assertEquals("B. Rani, Warden, all years (auto-approval)", row.getCell(10).getStringCellValue());
+            assertEquals("A. Kumar, Deputy Warden for Final Year Boys", row.getCell(9).getStringCellValue());
+            assertEquals("B. Rani, Warden for All Years (auto-approval)", row.getCell(10).getStringCellValue());
             assertEquals("C. Das, Hostel Office", row.getCell(11).getStringCellValue());
         }
     }

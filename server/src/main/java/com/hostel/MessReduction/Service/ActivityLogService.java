@@ -330,6 +330,12 @@ public class ActivityLogService {
         return map;
     }
 
+    /** The year of the oldest decision at a stage; this year when there is none yet. */
+    public int firstYear(Role role) {
+        LocalDateTime first = activityLogRepository.firstTimestamp(role);
+        return first == null ? com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate().getYear() : first.getYear();
+    }
+
     public void expireLogs() {
         LocalDate today = com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate();
         List<ActivityLog> expiredLogs = activityLogRepository.findByIsActiveTrueAndArrivalDateBefore(today);

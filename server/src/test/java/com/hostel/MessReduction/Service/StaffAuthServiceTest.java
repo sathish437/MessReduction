@@ -67,7 +67,7 @@ public class StaffAuthServiceTest {
     void login_singlePosition_issuesSessionForPersonInPosition() {
         var user = staff(true, true);
         var assignments = List.of(new CentralIdentityService.Assignment("DEPUTY_WARDEN", "MALE", 3));
-        var pos = position("deputyWarden3", Role.DeputyWarden, Gender.MALE, 3, "3rd year Deputy Warden, Boys hostel");
+        var pos = position("deputyWarden3", Role.DeputyWarden, Gender.MALE, 3, "Deputy Warden for 3rd Year Boys");
         when(centralIdentityService.findStaffByIdentifier("STF012")).thenReturn(Optional.of(user));
         when(centralIdentityService.activeAssignments("STF012")).thenReturn(assignments);
         when(staffPositionService.positionsFor(assignments)).thenReturn(List.of(pos));
@@ -130,8 +130,8 @@ public class StaffAuthServiceTest {
         var assignments = List.of(
                 new CentralIdentityService.Assignment("DEPUTY_WARDEN", "MALE", 3),
                 new CentralIdentityService.Assignment("WARDEN", null, 3));
-        var dw = position("deputyWarden3", Role.DeputyWarden, Gender.MALE, 3, "3rd year Deputy Warden, Boys hostel");
-        var w = position("warden3", Role.Warden, null, 3, "3rd year Warden");
+        var dw = position("deputyWarden3", Role.DeputyWarden, Gender.MALE, 3, "Deputy Warden for 3rd Year Boys");
+        var w = position("warden3", Role.Warden, null, 3, "Warden for 3rd Year");
         when(centralIdentityService.findStaffByIdentifier("STF012")).thenReturn(Optional.of(user));
         when(centralIdentityService.activeAssignments("STF012")).thenReturn(assignments);
         when(staffPositionService.positionsFor(assignments)).thenReturn(List.of(dw, w));

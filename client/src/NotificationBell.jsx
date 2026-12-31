@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Bell, CheckCheck, Info, AlertCircle, CheckCircle2, XCircle, Clock3 } from "lucide-react";
+import { Bell, CheckCheck, Trash2, Info, AlertCircle, CheckCircle2, XCircle, Clock3 } from "lucide-react";
 import apiClient from "./api/apiClient";
 import { formatRelative } from "./lib/requests";
 
@@ -18,6 +18,7 @@ export default function NotificationBell() {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
+  const [clearing, setClearing] = useState("no"); // no | ask | busy | failed
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
 
@@ -75,6 +76,21 @@ export default function NotificationBell() {
     }
   };
 
+  // Up to the newest one on screen: a notice that has just arrived is kept.
+  const clearAll = async () => {
+    setClearing("busy");
+    try {
+      const upTo = Math.max(...notifications.map((n) => n.id));
+      await apiClient.delete("/api/notifications", { params: { upTo } });
+      setNotifications([]);
+      setUnreadCount(0);
+      setClearing("no");
+      fetchNotifications();
+    } catch {
+      setClearing("failed");
+    }
+  };
+
   const markAllAsRead = async () => {
     try {
       await apiClient.patch("/api/notifications/read-all");
@@ -90,7 +106,7 @@ export default function NotificationBell() {
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => setIsOpen((o) => !o)}
+        onClick={() => { setIsOpen((o) => !o); setClearing("no"); }}
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
@@ -118,13 +134,29 @@ export default function NotificationBell() {
           >
             <div className="flex items-center justify-between border-b border-[var(--theme-border)] px-4 py-3">
               <p className="text-[13.5px] font-semibold text-[var(--theme-text-primary)]">Notifications</p>
-              {unreadCount > 0 && (
-                <button type="button" onClick={markAllAsRead} className="link inline-flex items-center gap-1 text-[12.5px]">
-                  <CheckCheck size={14} aria-hidden="true" /> Mark all as read
-                </button>
-              )}
+              <span className="flex items-center gap-1">
+                {unreadCount > 0 && (
+                  <button type="button" onClick={markAllAsRead} className="link inline-flex min-h-8 items-center gap-1 px-1.5 text-[12.5px]">
+                    <CheckCheck size={14} aria-hidden="true" /> Mark all read
+                  </button>
+                )}
+                {notifications.length > 0 && (
+                  <button type="button" onClick={() => setClearing("ask")} className="inline-flex min-h-8 items-center gap-1 px-1.5 text-[12.5px] font-medium text-[var(--color-danger)] hover:underline">
+                    <Trash2 size={14} aria-hidden="true" /> Clear all
+                  </button>
+                )}
+              </span>
             </div>
-            <div className="max-h-[min(420px,70dvh)] overflow-y-auto">
+            {clearing !== "no" && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-[var(--theme-border)] bg-[var(--color-danger-soft)] px-4 py-2.5">
+                <p className="min-w-0 flex-1 text-[13px] text-[var(--theme-text-primary)]">
+                  {clearing === "failed" ? "Could not clear. Check your connection." : "Remove all notifications?"}
+                </p>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={clearing === "busy"} onClick={() => setClearing("no")}>Cancel</button>
+                <button type="button" className="btn btn-danger btn-sm" disabled={clearing === "busy"} onClick={clearAll}>{clearing === "failed" ? "Try again" : "Clear all"}</button>
+              </div>
+            )}
+            <div className="max-h-[max(260px,min(420px,70dvh))] overflow-y-auto">
               {notifications.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
                   <Bell size={22} className="text-[var(--theme-text-faint)]" aria-hidden="true" />
@@ -143,7 +175,7 @@ export default function NotificationBell() {
                         >
                           <meta.Icon size={16} className="mt-0.5 shrink-0" style={{ color: `var(--color-${meta.tone}, var(--theme-text-faint))` }} aria-hidden="true" />
                           <span className="min-w-0 flex-1">
-                            <span className={`block text-[13px] leading-snug ${n.read ? "text-[var(--theme-text-secondary)]" : "font-medium text-[var(--theme-text-primary)]"}`}>
+                            <span className={`block whitespace-pre-line break-words text-[13px] leading-snug ${n.read ? "text-[var(--theme-text-secondary)]" : "font-medium text-[var(--theme-text-primary)]"}`}>
                               {n.message}
                             </span>
                             <span className="mt-1 block text-[12px] text-[var(--theme-text-faint)]">{formatRelative(n.createdAt)}</span>

@@ -1,16 +1,19 @@
 import { useState } from "react";
 import { XCircle } from "lucide-react";
 import { Dialog } from "../ui/Dialog";
-import { Button, Field } from "../ui/kit";
+import { Button, Field, Notice } from "../ui/kit";
 
+// The server has the same limit (ReductionFormService.REJECT_REASON_MAX).
 const MAX = 500;
+const SHOWN = 6;
 
 /** Collects the rejection reason the student will see. count > 1 means a bulk rejection. */
-export default function RejectDialog({ open, onClose, onSubmit, count = 1, studentName, busy = false }) {
+export default function RejectDialog({ open, onClose, onSubmit, count = 1, studentName, names = [], busy = false }) {
   const [reason, setReason] = useState("");
   const [touched, setTouched] = useState(false);
 
   const trimmed = reason.trim();
+  const left = MAX - reason.length;
   const error = touched && !trimmed ? "Enter a reason. The student sees it with the decision." : null;
 
   const submit = (e) => {
@@ -23,7 +26,7 @@ export default function RejectDialog({ open, onClose, onSubmit, count = 1, stude
   const title = count > 1 ? `Reject ${count} requests` : "Reject request";
   const description =
     count > 1
-      ? "Every selected request is returned to its student with the same reason."
+      ? "Write one reason. It is sent to every student you selected."
       : `${studentName ? `${studentName}'s request` : "The request"} is returned to the student, who can correct it and resubmit.`;
 
   return (
@@ -47,10 +50,20 @@ export default function RejectDialog({ open, onClose, onSubmit, count = 1, stude
       }
     >
       <form onSubmit={submit}>
-        <Field label="Reason for rejection" required error={error} hint={`${trimmed.length}/${MAX} characters`}>
+        {count > 1 && (
+          <Notice tone="warning" title={`All ${count} students get this same reason`} className="mb-4">
+            <span className="break-words">
+              {names.slice(0, SHOWN).join(", ")}
+              {names.length > SHOWN && ` and ${names.length - SHOWN} more`}. To give a student a different reason, cancel and reject that request alone.
+            </span>
+          </Notice>
+        )}
+        <Field label="Reason for rejection" required error={error} hint="The student gets the full reason.">
           {(p) => (
+            <>
             <textarea
               {...p}
+              aria-describedby={[p["aria-describedby"], "reject-letters"].filter(Boolean).join(" ")}
               data-autofocus
               rows={4}
               maxLength={MAX}
@@ -60,6 +73,10 @@ export default function RejectDialog({ open, onClose, onSubmit, count = 1, stude
               placeholder="Explain what is wrong or what the student should change."
               className="w-full resize-y text-[13.5px]"
             />
+            <p id="reject-letters" className={`tnum mt-1 text-[12.5px] ${left <= 50 ? "font-medium text-[var(--color-danger)]" : "text-[var(--theme-text-secondary)]"}`}>
+              {left === 0 ? `You have used all ${MAX} letters.` : `You can write up to ${MAX} letters. ${left} left.`}
+            </p>
+            </>
           )}
         </Field>
       </form>

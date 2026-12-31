@@ -59,6 +59,14 @@ public class NotificationController {
         return ResponseEntity.ok("All notifications marked as read");
     }
 
+    /** Clears the bell: every notice up to the newest one the user was shown. */
+    @DeleteMapping
+    public ResponseEntity<Map<String, Object>> clear(@RequestParam Long upTo, Authentication authentication) {
+        String username = authentication.getName();
+        int cleared = notificationService.clear(username, upTo);
+        return ResponseEntity.ok(Map.of("cleared", cleared, "unreadCount", notificationService.getUnreadCount(username)));
+    }
+
     /**
      * Register or update an FCM token for the authenticated user.
      * The authenticated user identity is strictly extracted from the security context.

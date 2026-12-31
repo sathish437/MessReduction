@@ -351,7 +351,7 @@ const AdminStudents = () => {
             role="dialog"
             aria-modal="true"
             aria-labelledby="student-history-title"
-            className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-[var(--radius-lg)]"
+            className="relative flex max-h-[94%] w-full max-w-4xl flex-col overflow-hidden rounded-[var(--radius-lg)]"
             style={{
               background: 'var(--theme-card)',
               border: '1px solid var(--theme-border)',

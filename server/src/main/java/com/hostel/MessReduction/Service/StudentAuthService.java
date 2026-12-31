@@ -1,7 +1,6 @@
 package com.hostel.MessReduction.Service;
 
 import com.hostel.MessReduction.CustomException.InvalidCredentialsException;
-import com.hostel.MessReduction.DTO.ReqDTO.CompleteProfileReqDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.HostelVerifyReqDTO;
 import com.hostel.MessReduction.DTO.ReqDTO.StudentLoginReqDTO;
 import com.hostel.MessReduction.DTO.ResDTO.AuthResponseDTO;
@@ -461,37 +460,5 @@ public class StudentAuthService {
         }
 
         return Optional.empty();
-    }
-
-    @Transactional
-    public void completeProfile(Long studentId, String username, CompleteProfileReqDTO req) {
-        StudentDetails student = null;
-        if (studentId != null) {
-            student = studentDetailsRepo.findById(studentId).orElse(null);
-        }
-        if (student == null && username != null) {
-            student = studentDetailsRepo.findByRegisterNo(username)
-                    .or(() -> studentDetailsRepo.findByRollNo(username))
-                    .orElse(null);
-        }
-
-        if (student == null) {
-            throw new InvalidCredentialsException("Student record not found. Please log in again.");
-        }
-
-        if (req.getRollNo() != null && !req.getRollNo().isBlank()) {
-            String cleanRollNo = req.getRollNo().trim().toUpperCase();
-            Long currentStudentId = student.getStudentId();
-            studentDetailsRepo.findByRollNo(cleanRollNo)
-                    .filter(existing -> !existing.getStudentId().equals(currentStudentId))
-                    .ifPresent(existing -> {
-                        throw new IllegalArgumentException("Roll number is already registered to another student.");
-                    });
-            student.setRollNo(cleanRollNo);
-        }
-
-        student.setPhoneNo(req.getPhoneNo().trim());
-        studentDetailsRepo.save(student);
-        logger.info("Student profile completed for registerNo: {}, studentId: {}", student.getRegisterNo(), student.getStudentId());
     }
 }

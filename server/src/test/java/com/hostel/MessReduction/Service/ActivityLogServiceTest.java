@@ -85,7 +85,7 @@ public class ActivityLogServiceTest {
 
         var row = activityLogService.getLogsByRoleAndAction(Role.Warden, "Approved", 0, 10, "warden").getContent().get(0);
 
-        assertEquals("A. Kumar, 3rd year Warden", row.getActedBy());
+        assertEquals("A. Kumar, Warden for 3rd Year", row.getActedBy());
         assertFalse(row.isAuto());
     }
 

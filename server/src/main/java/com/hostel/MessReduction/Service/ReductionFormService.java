@@ -62,6 +62,8 @@ import lombok.extern.slf4j.Slf4j;
 public class ReductionFormService {
     private static final String ACTION_APPROVE = "Approve";
     private static final String ACTION_REJECT = "Reject";
+    /** Letters a reject reason may have; the reject box shows the same limit (RejectDialog.jsx). */
+    static final int REJECT_REASON_MAX = 500;
 
     private final ReductionFormRepo reductionFormRepo;
     private final StudentDetailsRepo studentDetailsRepo;
@@ -81,6 +83,13 @@ public class ReductionFormService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setCentralIdentityService(CentralIdentityService centralIdentityService) {
         this.centralIdentityService = centralIdentityService;
+    }
+
+    private com.hostel.MessReduction.Repo.ExtraSubmissionRequestRepo extraRequests;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setExtraRequests(com.hostel.MessReduction.Repo.ExtraSubmissionRequestRepo extraRequests) {
+        this.extraRequests = extraRequests;
     }
 
     private static final List<FormStatus> PENDING_STATUSES =
@@ -1438,7 +1447,7 @@ public class ReductionFormService {
             if (reset) {
                 studentDetailsRepo.save(student);
             }
-            throw new BadRequestException("You have reached the maximum limit of " + dailyLimit + " mess reduction requests.\n\nIf you need another reduction request, please contact the Hostel Administration through the existing Admin Request process.");
+            throw new BadRequestException("You have reached the maximum limit of " + dailyLimit + " mess reduction requests.\n\nIf you need one more today, ask for an extra submission. The hostel office decides it.");
         }
 
         student.setDailySubmissionCount(totalCount + 1);
@@ -1653,7 +1662,11 @@ public class ReductionFormService {
 
     private void validateRejectReason(String rejectReason) {
         if (rejectReason == null || rejectReason.isBlank()) {
-            throw new BadRequestException("Reject reason cannot be null or empty");
+            throw new BadRequestException("Enter a reason. The student sees it with the decision.");
+        }
+        int letters = rejectReason.trim().length();
+        if (letters > REJECT_REASON_MAX) {
+            throw new BadRequestException("The reason is too long: " + letters + " letters. Write at most " + REJECT_REASON_MAX + " letters.");
         }
     }
 
@@ -1801,29 +1814,59 @@ public class ReductionFormService {
         return n;
     }
 
+    /** What one person is told at a set hour (StaffCountJob). */
+    public record StaffCount(String userId, String title, String text) {}
+
     /**
-     * Once a day: each staff member is told in the GCES Hostel app how many requests wait
-     * for them (deputy warden, warden and hostel office queues). Queues with none are skipped.
+     * How many requests wait for each person now, from the responsibilities given in GCES
+     * Office at this moment: someone added today is told before their first sign-in, someone
+     * removed or replaced is not. One notice per person, even with several responsibilities;
+     * people with nothing waiting are left out. Extra submission requests are the hostel
+     * office's work; the administrator only views, so has no count.
      */
-    public void sendDailyStaffSummary() {
-        String today = com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate().toString();
-        List<ReductionForm> pending = reductionFormRepo.findByCurrentStatusInAndIsActiveTrue(PENDING_STATUSES);
-        for (StaffUsers position : staffUsersRepo.findAll()) {
-            if (position.getRole() == null) continue;
-            long count = switch (position.getRole()) {
-                case DeputyWarden -> pending.stream().filter(f -> f.getCurrentStatus() == FormStatus.PendingDeputyWarden
-                        && position.getUserName().equals(f.getAssignedDeputyWarden())).count();
-                case Warden -> pending.stream().filter(f -> f.getCurrentStatus() == FormStatus.PendingWarden
-                        && (position.getYear() == null || position.getYear().equals(f.getYear()))).count();
-                case Office -> pending.stream().filter(f -> f.getCurrentStatus() == FormStatus.PendingOffice).count();
-                default -> 0;
-            };
-            if (count == 0) continue;
-            String message = count == 1 ? "1 mess reduction request is waiting for your approval."
-                    : count + " mess reduction requests are waiting for your approval.";
-            notificationService.notifyPositionHolders(position, "DAILY_SUMMARY", "Mess Reduction: requests waiting",
-                    message + " Requests not approved by the end of their leaving day expire.", "daily:" + today);
-        }
+    public List<StaffCount> staffPendingCounts() {
+        if (centralIdentityService == null || staffPositionService == null) return List.of();
+        List<ReductionForm> pending = reductionFormRepo.findByCurrentStatusInAndIsActiveTrue(PENDING_STATUSES).stream()
+                .filter(f -> !isPastLeavingDay(f)).toList();
+        long extra = extraRequests == null ? 0 : extraRequests.countByStatusAndCreatedAtGreaterThanEqual(
+                com.hostel.MessReduction.Entity.RequestStatus.PENDING, com.hostel.MessReduction.utils.DateTimeUtil.nowLocalDate().atStartOfDay());
+        List<StaffCount> result = new ArrayList<>();
+        if (pending.isEmpty() && extra == 0) return result;
+        centralIdentityService.activeStaffAssignments().forEach((userId, assignments) -> {
+            // A request may be covered by two of a person's responsibilities; the title counts it once.
+            java.util.Set<ReductionForm> mine = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            List<String> lines = new ArrayList<>();
+            long extraForMe = 0;
+            for (StaffPositionService.Position p : staffPositionService.positionsFor(assignments)) {
+                List<ReductionForm> here = pending.stream().filter(f -> waitsFor(f, p.staff())).toList();
+                mine.addAll(here);
+                if (!here.isEmpty()) lines.add(waiting(here.size(), "mess reduction request") + " for you as " + p.label() + ".");
+                if (p.role() == Role.Office && extra > 0) {
+                    extraForMe = extra;
+                    lines.add(waiting(extra, "extra submission request") + " for the Hostel Office. Decide in GCES Office before midnight.");
+                }
+            }
+            if (lines.isEmpty()) return;
+            if (!mine.isEmpty()) lines.add("A request not approved by the end of its leaving day expires.");
+            long total = mine.size() + extraForMe;
+            result.add(new StaffCount(userId, total + (total == 1 ? " request pending" : " requests pending"), String.join("\n", lines)));
+        });
+        return result;
+    }
+
+    private static boolean waitsFor(ReductionForm f, StaffUsers position) {
+        return switch (position.getRole()) {
+            case DeputyWarden -> f.getCurrentStatus() == FormStatus.PendingDeputyWarden
+                    && position.getUserName().equals(f.getAssignedDeputyWarden());
+            case Warden -> f.getCurrentStatus() == FormStatus.PendingWarden
+                    && (position.getYear() == null || position.getYear().equals(f.getYear()));
+            case Office -> f.getCurrentStatus() == FormStatus.PendingOffice;
+            case ADMIN -> false;
+        };
+    }
+
+    private static String waiting(long n, String what) {
+        return n + " " + what + (n == 1 ? " is waiting" : "s are waiting");
     }
 
     private boolean isRejectedStatus(FormStatus status) {

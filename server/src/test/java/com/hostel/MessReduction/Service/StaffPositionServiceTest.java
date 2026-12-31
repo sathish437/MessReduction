@@ -126,8 +126,8 @@ class StaffPositionServiceTest {
                 new CentralIdentityService.Assignment("UNKNOWN", null, null)));     // other role: ignored
 
         assertEquals(2, positions.size());
-        assertEquals("1st year Deputy Warden, Boys hostel", positions.get(0).label());
-        assertEquals("4th year Warden", positions.get(1).label());
+        assertEquals("Deputy Warden for 1st Year Boys", positions.get(0).label());
+        assertEquals("Warden for Final Year", positions.get(1).label());
     }
 
     @Test
@@ -152,9 +152,9 @@ class StaffPositionServiceTest {
     @Test
     @DisplayName("Labels describe the scope in words")
     void labels() {
-        assertEquals("3rd year Deputy Warden, Girls hostel",
+        assertEquals("Deputy Warden for 3rd Year Girls",
                 StaffPositionService.label(row(1L, "a", Role.DeputyWarden, Gender.FEMALE, 3)));
-        assertEquals("Warden, all years", StaffPositionService.label(row(1L, "b", Role.Warden, null, null)));
+        assertEquals("Warden for All Years", StaffPositionService.label(row(1L, "b", Role.Warden, null, null)));
         assertEquals("Hostel Office", StaffPositionService.label(row(1L, "c", Role.Office, null, null)));
         assertEquals("Mess Reduction Administrator", StaffPositionService.label(row(1L, "d", Role.ADMIN, null, null)));
     }

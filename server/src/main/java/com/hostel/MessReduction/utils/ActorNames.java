@@ -19,7 +19,7 @@ import java.util.Optional;
 
 /**
  * Turns the stored actor, "position (Person Name, STAFFID)", into what people read:
- * "Person Name, 4th year Deputy Warden, Boys hostel". The role comes from the position's
+ * "Person Name, Deputy Warden for Final Year Boys". The role comes from the position's
  * row, never from its key. Make one per request: it remembers the positions it looked up.
  */
 public final class ActorNames {

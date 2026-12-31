@@ -39,44 +39,6 @@ public class NotificationService {
     private final com.hostel.MessReduction.Repo.ReductionFormRepo reductionFormRepo;
     private final HostelInboxNotifier hostelInboxNotifier;
     private final ConcurrentHashMap<String, Long> notificationLocks = new ConcurrentHashMap<>();
-    private CentralIdentityService centralIdentityService;
-
-    /** Present when the central identity tables are configured; staff notices then reach the GCES Hostel app. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setCentralIdentityService(CentralIdentityService centralIdentityService) {
-        this.centralIdentityService = centralIdentityService;
-    }
-
-    /**
-     * Sends a notice for a staff position (a queue such as "Deputy Warden - Boys hostel,
-     * Year 3") to the GCES Hostel app of every person who holds it now. Staff receive all
-     * their notifications in that app.
-     */
-    public void notifyPositionHolders(StaffUsers position, String type, String title, String message, Long formId) {
-        // One notice per request, step and minute: a request sent back and resubmitted is told again.
-        notifyPositionHolders(position, type, title, message,
-                (formId == null ? "m" + message.hashCode() : "f" + formId) + ":" + (System.currentTimeMillis() / 60000));
-    }
-
-    /** As above, with the caller's de-duplication key (for example the date of a daily summary). */
-    public void notifyPositionHolders(StaffUsers position, String type, String title, String message, String dedupe) {
-        if (position == null || position.getRole() == null || centralIdentityService == null) return;
-        try {
-            String centralRole = switch (position.getRole()) {
-                case DeputyWarden -> "DEPUTY_WARDEN";
-                case Warden -> "WARDEN";
-                case Office -> "OFFICE";
-                case ADMIN -> "ADMIN";
-            };
-            List<String> holders = centralIdentityService.holdersOf(centralRole,
-                    position.getGender() == null ? null : position.getGender().name(), position.getYear());
-            if (holders.isEmpty()) return;
-            hostelInboxNotifier.sendToStaff(holders, type, title, message,
-                    "mr-staff:" + position.getUserName() + ":" + type + ":" + dedupe);
-        } catch (Exception e) {
-            logger.warn("Staff notice for {} could not be sent to the GCES Hostel app: {}", position.getUserName(), e.getMessage());
-        }
-    }
 
     public NotificationService(AppNotificationRepository notificationRepo,
                                StaffUsersRepo staffUsersRepo,
@@ -138,17 +100,11 @@ public class NotificationService {
             String title = getPushTitle(recipientUsername, type, message);
             String body = getPushBody(recipientUsername, type, message, relatedFormId);
             String redirectUrl = getPushRedirectUrl(recipientUsername, type, relatedFormId);
-            // Staff get every notice only in the GCES Hostel app (below), never as a browser push.
+            // A staff position sees it in the bell only: their phone gets the waiting count at set hours.
             if (notification.getRecipientRole() == null) {
                 triggerPushNotificationSafely(recipientUsername, title, body, redirectUrl, type, relatedFormId);
-            }
-            if (notification.getRecipientRole() == null) {
                 // Not a staff account: a student, who now uses Mess Reduction in the GCES Hostel app.
                 hostelInboxNotifier.sendToStudent(recipientUsername, type, title, message, relatedFormId);
-            } else {
-                // A staff position: everyone who holds it gets it in the GCES Hostel app.
-                staffUsersRepo.findByUserName(recipientUsername)
-                        .ifPresent(position -> notifyPositionHolders(position, type, title, message, relatedFormId));
             }
         } catch (Exception e) {
             logger.error("Failed to create notification for user: {} | Exception: {}", recipientUsername, e.getMessage(), e);
@@ -198,14 +154,10 @@ public class NotificationService {
             String title = getPushTitle(recipientUsername, type, message);
             String body = getPushBody(recipientUsername, type, message, relatedFormId);
             String redirectUrl = getPushRedirectUrl(recipientUsername, type, relatedFormId);
-            if ("STUDENT".equals(notification.getRecipientRole())) {
-                hostelInboxNotifier.sendToStudent(recipientUsername, type, title, message, relatedFormId);
-            } else {
-                staffUsersRepo.findByUserName(recipientUsername)
-                        .ifPresent(position -> notifyPositionHolders(position, type, title, message, relatedFormId));
-            }
-            // Staff get every notice only in the GCES Hostel app (above), never as a browser push.
-            if ("STUDENT".equals(notification.getRecipientRole())) pushTasks.add(() -> {
+            // Staff positions: in the bell only (see createNotification).
+            if (!"STUDENT".equals(notification.getRecipientRole())) continue;
+            hostelInboxNotifier.sendToStudent(recipientUsername, type, title, message, relatedFormId);
+            pushTasks.add(() -> {
                 try {
                     batchNotificationService.enqueueOrSendPushNotification(recipientUsername, title, body, redirectUrl, type, relatedFormId);
                 } catch (Exception e) {
@@ -447,6 +399,12 @@ public class NotificationService {
             logger.error("Error marking notification {} as read for user {}: {}", id, username, e.getMessage());
             throw e;
         }
+    }
+
+    /** Removes this user's notices up to and including [upToId], so one that has just arrived stays. */
+    @org.springframework.transaction.annotation.Transactional
+    public int clear(String username, Long upToId) {
+        return notificationRepo.deleteByRecipientUsernameAndIdLessThanEqual(username, upToId);
     }
 
     public void markAllAsRead(String username) {

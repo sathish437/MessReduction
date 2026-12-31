@@ -34,20 +34,28 @@ public class SchedulerAndSystemSettingsWorkflowTest {
     @Mock
     private AutoAcceptSettingsRepo autoAcceptSettingsRepo;
 
+    @Mock
+    private com.hostel.MessReduction.Service.StaffCountJob staffCountJob;
+
     private ReductionFormExpiryScheduler scheduler;
 
     @BeforeEach
     void setUp() {
-        scheduler = new ReductionFormExpiryScheduler(reductionFormService);
+        scheduler = new ReductionFormExpiryScheduler(reductionFormService, staffCountJob);
     }
 
     @Test
-    @DisplayName("WF-HAPPY-18: Scheduler executes midnight cleanup tasks idempotently")
-    void testScheduler_MidnightCleanupExecution() {
-        scheduler.expireReductionForms();
+    @DisplayName("After start-up every missed job runs, the staff count last, even when one fails")
+    void catchUpAfterStart() {
+        when(reductionFormService.expireOverdueRequests()).thenThrow(new IllegalStateException("database busy"));
 
-        verify(reductionFormService, times(1)).expireReductionForms();
-        verify(reductionFormService, times(1)).cleanUpExpiredRequests();
+        scheduler.catchUpAfterStart();
+
+        var order = inOrder(reductionFormService, staffCountJob);
+        order.verify(reductionFormService).expireOverdueRequests();
+        order.verify(reductionFormService).forwardPendingAfterPromotion();
+        order.verify(reductionFormService).autoApplyActiveSettings();
+        order.verify(staffCountJob).runIfDue();
     }
 
     @Test

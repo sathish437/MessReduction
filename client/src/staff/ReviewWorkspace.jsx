@@ -444,7 +444,8 @@ export default function ReviewWorkspace({ role }) {
         </div>
       )}
 
-      <RequestSheet key={openId}
+      {/* The two keys must differ: with the same one React keeps a second panel that never closes. */}
+      <RequestSheet key={`request-${openId}`}
         request={openRequest}
         role={role}
         open={openId != null}
@@ -461,10 +462,11 @@ export default function ReviewWorkspace({ role }) {
       />
 
       <RejectDialog
-        key={rejectTarget ? rejectTarget.ids.join(",") : "closed"}
+        key={rejectTarget ? `reject-${rejectTarget.ids.join(",")}` : "reject-closed"}
         open={!!rejectTarget}
         count={rejectTarget?.ids.length || 1}
         studentName={rejectTarget?.name}
+        names={rejectTarget?.bulk ? q.requests.filter((r) => rejectTarget.ids.includes(r.id)).map((r) => r.name) : undefined}
         busy={rejectTarget && rejectTarget.ids.length === 1 && q.processingIds.has(rejectTarget.ids[0])}
         onClose={() => setRejectTarget(null)}
         onSubmit={submitReject}

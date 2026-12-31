@@ -50,37 +50,14 @@ class ActivityLogControllerTest {
     }
 
     @Test
-    @DisplayName("WF-HAPPY-04 Step 4: POST /api/logs creates audit log for staff role")
-    void testCreateLog_Success() throws Exception {
-        Authentication auth = new UsernamePasswordAuthenticationToken(
-                "warden", "pass", List.of(new SimpleGrantedAuthority("ROLE_Warden")));
-
-        ActivityLogRequest req = new ActivityLogRequest();
-        req.setFormId(501L);
-        req.setStudentId(101L);
-        req.setStudentName("Karthik");
-        req.setDepartment("CSE");
-        req.setStaffRole(Role.Warden);
-        req.setStaffName("warden");
-        req.setAction("Approved");
-        req.setArrivalDate(LocalDate.now().plusDays(4));
-        req.setYear(2);
-
-        ActivityLogResponse res = new ActivityLogResponse();
-        res.setId(10L);
-        res.setStaffName("warden");
-        res.setStaffRole(Role.Warden);
-        res.setAction("Approved");
-
-        when(activityLogService.createLog(any(ActivityLogRequest.class))).thenReturn(res);
-
+    @DisplayName("POST /api/logs is closed: only the server writes the history")
+    void testCreateLog_Closed() throws Exception {
         mockMvc.perform(post("/api/logs")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req))
-                        .principal(auth))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(10))
-                .andExpect(jsonPath("$.staffName").value("warden"));
+                        .content("{\"studentName\":\"Somebody Else\"}"))
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.success").value(false));
+        org.mockito.Mockito.verifyNoInteractions(activityLogService);
     }
 
     @Test

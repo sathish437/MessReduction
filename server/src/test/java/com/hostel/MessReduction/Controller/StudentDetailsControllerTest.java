@@ -1,51 +1,26 @@
 package com.hostel.MessReduction.Controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.hostel.MessReduction.DTO.ReqDTO.CompleteProfileReqDTO;
-import com.hostel.MessReduction.Entity.Gender;
-import com.hostel.MessReduction.Service.StudentAuthService;
-import com.hostel.MessReduction.security.CustomUserDetails;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import java.time.LocalDate;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@ExtendWith(MockitoExtension.class)
 class StudentDetailsControllerTest {
 
     private MockMvc mockMvc;
-    private ObjectMapper objectMapper;
 
-    @Mock
-    private StudentAuthService studentAuthService;
-
-    @InjectMocks
-    private StudentDetailsController studentDetailsController;
+    private final StudentDetailsController studentDetailsController = new StudentDetailsController();
 
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(studentDetailsController).build();
-        objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
     }
 
     @Test
@@ -56,27 +31,16 @@ class StudentDetailsControllerTest {
                         .content("{\"registerNo\":\"730421104001\"}"))
                 .andExpect(status().isGone())
                 .andExpect(jsonPath("$.success").value(false));
-        org.mockito.Mockito.verifyNoInteractions(studentAuthService);
     }
 
     @Test
-    @DisplayName("POST /api/student/complete-profile successfully completes student profile")
-    void testCompleteProfile_Success() throws Exception {
-        CompleteProfileReqDTO req = new CompleteProfileReqDTO();
-        req.setPhoneNo("9876543210");
-
-        doNothing().when(studentAuthService).completeProfile(any(), any(), any(CompleteProfileReqDTO.class));
-
-        UsernamePasswordAuthenticationToken auth =
-                new UsernamePasswordAuthenticationToken("730421104001", null, java.util.Collections.emptyList());
-        SecurityContextHolder.getContext().setAuthentication(auth);
-
+    @DisplayName("POST /api/student/complete-profile is closed: student details come from the hostel records")
+    void testCompleteProfile_Closed() throws Exception {
         mockMvc.perform(post("/api/student/complete-profile")
-                        .principal(auth)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.message").value("Profile completed successfully."));
+                        .content("{\"phoneNo\":\"9876543210\",\"rollNo\":\"830124104999\"}"))
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("tell the hostel office")));
     }
 }

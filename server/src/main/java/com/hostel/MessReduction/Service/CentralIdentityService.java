@@ -162,6 +162,31 @@ public class CentralIdentityService {
         return jdbc.queryForList(sql.toString(), String.class, args.toArray());
     }
 
+    /**
+     * Every enabled staff account (users.id) with its MessReduction responsibilities now, the
+     * hostel office administrator's included. Read fresh each time: a responsibility given,
+     * revoked or replaced in GCES Office counts at once, signed in here or not.
+     */
+    public java.util.Map<String, List<Assignment>> activeStaffAssignments() {
+        java.util.Map<String, List<Assignment>> people = new java.util.LinkedHashMap<>();
+        java.util.Map<String, String> centralRoles = new java.util.HashMap<>();
+        jdbc.query("""
+                SELECT u.id, u.role AS central_role, r.role, r.gender, r.year
+                FROM users u LEFT JOIN staff_app_roles r ON r.user_id = u.id AND r.app = ? AND r.revoked_at IS NULL
+                WHERE u.is_enabled = true AND (u.disabled_until IS NULL OR u.disabled_until < now())
+                  AND (r.user_id IS NOT NULL OR UPPER(u.role) = ?)
+                ORDER BY u.id, r.role, r.gender, r.year""", (ResultSet rs) -> {
+            String id = rs.getString("id");
+            centralRoles.put(id, rs.getString("central_role"));
+            List<Assignment> assigned = people.computeIfAbsent(id, k -> new java.util.ArrayList<>());
+            if (rs.getString("role") == null) return;
+            int y = rs.getInt("year");
+            assigned.add(new Assignment(rs.getString("role"), rs.getString("gender"), rs.wasNull() ? null : y));
+        }, APP, OFFICE_ADMIN_ROLE);
+        people.replaceAll((id, assigned) -> withOfficeAdmin(centralRoles.get(id), assigned));
+        return people;
+    }
+
     /** A student's current year in the hostel records, by register number (changes on promotion). */
     public Optional<Integer> currentYearByRegisterNo(String registerNo) {
         if (registerNo == null || registerNo.isBlank()) return Optional.empty();

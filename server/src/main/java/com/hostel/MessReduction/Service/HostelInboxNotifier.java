@@ -85,32 +85,22 @@ public class HostelInboxNotifier {
     }
 
     /**
-     * A notice for staff (a request waiting in their queue, the daily summary), delivered to
-     * the GCES Hostel app of each account in [userIds] (users.id), where staff receive all
-     * their notifications. Tapping it opens Mess Reduction. Signed like the student notice,
-     * with the prefix GCES_STAFF_NOTICE_V1 and the header X-Gces-App: MESS_REDUCTION.
-     * [dedupeKey] makes a repeat of the same notice a no-op.
+     * A notice for one staff member (how many requests wait), delivered now to the GCES Hostel
+     * app of the account [userId] (users.id). Tapping it opens Mess Reduction. Signed like the
+     * student notice, with the prefix GCES_STAFF_NOTICE_V1 and the header X-Gces-App:
+     * MESS_REDUCTION. [dedupeKey] makes a repeat of the same notice a no-op. Returns whether
+     * the GCES Hostel server took it.
      */
-    public void sendToStaff(List<String> userIds, String kind, String title, String message, String dedupeKey) {
-        if (!isConfigured() || userIds == null || userIds.isEmpty() || message == null) return;
+    public boolean deliverToStaff(String userId, String kind, String title, String message, String dedupeKey) {
+        if (!isConfigured() || userId == null || message == null) return false;
         Map<String, Object> notice = new LinkedHashMap<>();
         notice.put("app", "MESS_REDUCTION");
-        notice.put("userIds", userIds);
+        notice.put("userIds", List.of(userId));
         notice.put("kind", kind == null ? "UPDATE" : kind);
         notice.put("title", title == null ? "Mess Reduction" : title);
         notice.put("message", message);
         notice.put("dedupeKey", dedupeKey);
-        Runnable send = () -> CompletableFuture.runAsync(() -> post(notice, "/api/internal/staff-notice", STAFF_PREFIX), executor);
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    send.run();
-                }
-            });
-        } else {
-            send.run();
-        }
+        return post(notice, "/api/internal/staff-notice", STAFF_PREFIX);
     }
 
     static final String STAFF_PREFIX = "GCES_STAFF_NOTICE_V1";
@@ -119,7 +109,7 @@ public class HostelInboxNotifier {
         post(notice, "/api/internal/mess-reduction/student-notice", PREFIX);
     }
 
-    private void post(Map<String, Object> notice, String path, String prefix) {
+    private boolean post(Map<String, Object> notice, String path, String prefix) {
         try {
             String body = objectMapper.writeValueAsString(notice);
             String ts = String.valueOf(Instant.now().getEpochSecond());
@@ -129,8 +119,10 @@ public class HostelInboxNotifier {
             headers.set("X-Gces-App", "MESS_REDUCTION");
             headers.set("X-Gces-Signature", sign(secret, ts, body, prefix));
             restTemplate.postForEntity(apiUrl + path, new HttpEntity<>(body, headers), String.class);
+            return true;
         } catch (Exception e) {
             log.warn("Mess Reduction notice for form {} could not be sent to the GCES Hostel app: {}", notice.get("formId"), e.getMessage());
+            return false;
         }
     }
 

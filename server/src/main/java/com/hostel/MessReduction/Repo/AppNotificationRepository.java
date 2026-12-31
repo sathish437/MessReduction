@@ -14,6 +14,10 @@ import java.util.List;
 public interface AppNotificationRepository extends JpaRepository<AppNotification, Long> {
     List<AppNotification> findByRecipientUsernameOrderByCreatedAtDesc(String recipientUsername);
     long countByRecipientUsernameAndIsReadFalse(String recipientUsername);
+
+    @Modifying
+    @Query("DELETE FROM AppNotification a WHERE a.recipientUsername = :username AND a.id <= :upToId")
+    int deleteByRecipientUsernameAndIdLessThanEqual(@Param("username") String username, @Param("upToId") Long upToId);
     
     // Testing Mode Methods
     AppNotification findFirstByOrderByIdDesc();

@@ -7,7 +7,9 @@ import { useMediaQuery } from "./useMediaQuery";
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-let openCount = 0;
+/** The open panels, newest last. Only the newest one answers the keyboard. */
+const openPanels = [];
+let pageOverflow = "";
 
 /** Locks page scroll, traps Tab inside the panel, closes on Escape and restores focus. */
 function useModalBehaviour(open, panelRef, onClose, dismissible) {
@@ -19,9 +21,12 @@ function useModalBehaviour(open, panelRef, onClose, dismissible) {
   useEffect(() => {
     if (!open) return undefined;
     const previouslyFocused = document.activeElement;
-    openCount += 1;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const me = {};
+    if (openPanels.length === 0) {
+      pageOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    openPanels.push(me);
 
     const focusFirst = () => {
       const panel = panelRef.current;
@@ -32,8 +37,9 @@ function useModalBehaviour(open, panelRef, onClose, dismissible) {
     const raf = requestAnimationFrame(focusFirst);
 
     const onKey = (e) => {
+      if (openPanels[openPanels.length - 1] !== me) return;
       if (e.key === "Escape" && dismissible) {
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         closeRef.current?.();
         return;
       }
@@ -55,8 +61,8 @@ function useModalBehaviour(open, panelRef, onClose, dismissible) {
     return () => {
       cancelAnimationFrame(raf);
       document.removeEventListener("keydown", onKey, true);
-      openCount -= 1;
-      if (openCount <= 0) document.body.style.overflow = prevOverflow;
+      openPanels.splice(openPanels.indexOf(me), 1);
+      if (openPanels.length === 0) document.body.style.overflow = pageOverflow;
       if (previouslyFocused && typeof previouslyFocused.focus === "function") {
         previouslyFocused.focus({ preventScroll: true });
       }
@@ -110,6 +116,8 @@ function Header({ title, description, icon, tone, onClose, dismissible, titleId,
 
 /**
  * Centred dialog for decisions and short forms.
+ * Its height is a share of the full-screen layer, not of dvh: inside the GCES Hostel app vh and
+ * dvh can be 0, and the dialog would then be a thin line at the bottom of the screen.
  * tone: accent | danger | success | warning | info (drives the icon chip)
  */
 export function Dialog({
@@ -152,7 +160,7 @@ export function Dialog({
             aria-labelledby={titleId}
             aria-describedby={description ? descId : undefined}
             tabIndex={-1}
-            className={`relative z-10 flex max-h-[92dvh] w-full ${width} flex-col overflow-hidden rounded-t-[var(--radius-xl)] border border-[var(--theme-border)] bg-[var(--theme-card)] outline-none sm:rounded-[var(--radius-xl)]`}
+            className={`relative z-10 flex max-h-[92%] w-full ${width} flex-col overflow-hidden rounded-t-[var(--radius-xl)] border border-[var(--theme-border)] bg-[var(--theme-card)] outline-none sm:rounded-[var(--radius-xl)]`}
             style={{ boxShadow: "var(--shadow-modal)" }}
             initial={{ opacity: 0, y: 16, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}

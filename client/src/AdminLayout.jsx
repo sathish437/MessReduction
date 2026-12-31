@@ -86,7 +86,7 @@ const AdminLayout = () => {
         initial={isMobile ? { x: -260 } : { width: 260 }}
         animate={isMobile ? { x: sidebarOpen ? 0 : -260, width: 260 } : { width: sidebarOpen ? 260 : 76, x: 0 }}
         transition={{ type: 'tween', duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-        className="fixed top-0 bottom-0 left-0 z-40 flex h-screen h-[100dvh] min-h-screen flex-col border-r border-[var(--sidebar-border)]"
+        className="fixed top-0 bottom-0 left-0 z-40 flex flex-col border-r border-[var(--sidebar-border)]"
         style={{ background: 'var(--sidebar-bg)' }}
       >
         {/* Brand */}

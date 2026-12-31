@@ -27,7 +27,8 @@ public class AppNotification {
     @Column(nullable = false)
     private String recipientUsername; // Can be a specific studentId/userName or a generic Role like "Warden"
 
-    @Column(nullable = false)
+    /** Holds a whole reject reason (500 letters); the GCES Hostel inbox takes 1000. See TextColumnWidths. */
+    @Column(nullable = false, length = 1000)
     private String message;
 
     @Column(nullable = false)

@@ -30,6 +30,7 @@ function buildSteps(form, tracking) {
     let state = "upcoming";
     if (stage.id === "SUBMITTED") state = "done";
     else if (rejected && stage.id === rejectedAt) state = "rejected";
+    else if (status === "Expired") state = actorFor[stage.id].who ? "done" : "upcoming";
     else if (idx < currentIdx) state = "done";
     else if (idx === currentIdx && !rejected) state = "current";
 

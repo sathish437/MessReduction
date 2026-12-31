@@ -53,7 +53,8 @@ public interface ReductionFormRepo extends JpaRepository<ReductionForm,Long>, Jp
     @Query("SELECT DISTINCT r FROM ReductionForm r LEFT JOIN FETCH r.history WHERE r.currentStatus IN :statuses AND r.isActive = true")
     List<ReductionForm> findPendingFormsWithHistory(@Param("statuses") List<FormStatus> statuses);
 
-    @Query("SELECT r FROM ReductionForm r WHERE r.currentStatus IN :statuses AND r.isActive = true ORDER BY r.formId ASC")
+    /** With the student: the caller reads the name after the query's session has ended. */
+    @Query("SELECT r FROM ReductionForm r LEFT JOIN FETCH r.studentDetails WHERE r.currentStatus IN :statuses AND r.isActive = true ORDER BY r.formId ASC")
     List<ReductionForm> findPendingFormsForUpdate(@Param("statuses") List<FormStatus> statuses);
 
     @org.springframework.data.jpa.repository.Modifying

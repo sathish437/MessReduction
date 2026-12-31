@@ -3,7 +3,8 @@ import { AlertTriangle, CalendarClock, Check, History, Inbox, RotateCcw, Zap } f
 import apiClient from "../api/apiClient";
 import { getActiveDepartments } from "../api/departmentService";
 import { Dialog } from "../ui/Dialog";
-import MonthGroups from "../ui/MonthGroups";
+import MonthFilter from "../ui/MonthFilter";
+import { currentMonth, filterRange, monthLabel } from "../lib/months";
 import { Badge, Button, Card, EmptyState, Field, Notice, Skeleton } from "../ui/kit";
 import ConfirmModal from "./ConfirmModal";
 import { addDaysIso, daysBetween, errorMessage, formatDate, formatDateTime, genderLabel, parseActor, yearLabel } from "../lib/requests";
@@ -147,6 +148,7 @@ function periodSummary(periods) {
 function PeriodHistory({ revision, today, scope }) {
   const [periods, setPeriods] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [month, setMonth] = useState(currentMonth);
   useEffect(() => {
     const controller = new AbortController();
     const load = () => apiClient.get(`${ENDPOINT}/history`, { signal: controller.signal })
@@ -157,20 +159,32 @@ function PeriodHistory({ revision, today, scope }) {
     return () => { controller.abort(); clearInterval(timer); };
   }, [revision]);
 
+  const { from, to } = filterRange(month);
+  // A period that runs over a month end is listed in both months.
+  const shown = periods?.filter((p) => p.fromDate <= to && p.toDate >= from) || [];
+  const when = month.month ? monthLabel(`${month.year}-${month.month}`) : month.year;
+  const years = (periods || []).flatMap((p) => [p.fromDate, p.toDate]).map((d) => Number(d.slice(0, 4)));
+
   return (
-    <Card title="History" description="Auto-approval periods by month.">
+    <Card title="History" description="Auto-approval periods. Choose the month and year.">
       {!periods && !failed && <div className="space-y-3 p-5"><Skeleton className="h-4 w-40" /><Skeleton className="h-4 w-56" /></div>}
       {/* A failed refresh keeps the list that is already on screen. */}
       {!periods && failed && <p role="alert" className="p-5 text-[13px] text-[var(--color-danger)]">Could not load the history. It is tried again every minute.</p>}
       {periods?.length === 0 && <EmptyState compact icon={History} title="No periods yet">When you turn on auto-approval, each period is listed here.</EmptyState>}
       {periods?.length > 0 && (
-        <MonthGroups items={periods} dateOf={(p) => p.fromDate} summary={periodSummary}>
-          {(list) => (
+        <>
+          <div className="flex flex-col gap-3 border-b border-[var(--theme-border)] px-5 py-4 sm:flex-row sm:items-end sm:justify-between">
+            <MonthFilter value={month} onChange={setMonth} firstYear={Math.min(...years)} lastYear={Math.max(...years)} className="sm:w-[320px]" />
+            {shown.length > 0 && <p className="tnum text-[12.5px] text-[var(--theme-text-secondary)]" aria-live="polite">{periodSummary(shown)}</p>}
+          </div>
+          {shown.length === 0 ? (
+            <EmptyState compact icon={History} title={`No auto-approval in ${when}`}>Choose another month or year.</EmptyState>
+          ) : (
             <ul className="divide-y divide-[var(--theme-border)]">
-              {list.map((p) => <PeriodRow key={p.id} period={p} today={today} scope={scope} />)}
+              {shown.map((p) => <PeriodRow key={p.id} period={p} today={today} scope={scope} />)}
             </ul>
           )}
-        </MonthGroups>
+        </>
       )}
     </Card>
   );
